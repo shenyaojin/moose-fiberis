@@ -11,6 +11,8 @@
 #include "KokkosFunction.h"
 #include "KokkosUserObject.h"
 #include "KokkosPostprocessor.h"
+#include "KokkosVectorPostprocessor.h"
+#include "KokkosReporter.h"
 
 #include "FEProblemBase.h"
 #include "DisplacedProblem.h"
@@ -153,6 +155,26 @@ FEProblemBase::addKokkosPostprocessor(const std::string & pp_name,
 }
 
 void
+FEProblemBase::addKokkosVectorPostprocessor(const std::string & pp_name,
+                                            const std::string & name,
+                                            InputParameters & parameters)
+{
+  checkUserObjectNameCollision(name, "KokkosVectorPostprocessor");
+
+  addKokkosUserObject(pp_name, name, parameters);
+}
+
+void
+FEProblemBase::addKokkosReporter(const std::string & pp_name,
+                                 const std::string & name,
+                                 InputParameters & parameters)
+{
+  checkUserObjectNameCollision(name, "KokkosReporter");
+
+  addKokkosUserObject(pp_name, name, parameters);
+}
+
+void
 FEProblemBase::addKokkosUserObject(const std::string & user_object_name,
                                    const std::string & name,
                                    InputParameters & parameters)
@@ -272,7 +294,7 @@ FEProblemBase::initKokkos()
 
   // Kokkos system does not have a default constructor, so this simply allocates buffer to which we
   // should do placement new later
-  _kokkos_systems.create(max_system_number + 1);
+  _kokkos_systems.create<false>(max_system_number + 1);
 
   for (unsigned int s = 0; s < numNonlinearSystems(); ++s)
   {
@@ -523,5 +545,13 @@ FEProblemBase::kokkosJoinAndFinalize(const std::vector<Moose::Kokkos::UserObject
       _reporter_data.finalize(obj->name());
       setPostprocessorValueByName(obj->name(), pp->getValue());
     }
+
+    auto vpp = dynamic_cast<Moose::Kokkos::VectorPostprocessor *>(obj);
+    if (vpp)
+      _reporter_data.finalize(obj->name());
+
+    auto reporter = dynamic_cast<Moose::Kokkos::Reporter *>(obj);
+    if (reporter)
+      _reporter_data.finalize(obj->name());
   }
 }
