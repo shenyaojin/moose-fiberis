@@ -1,0 +1,9 @@
+tree 212fc9dadca3e616711f90cb84634b0597d047ab
+parent 97a7366bafc077b43ee4f89b40308924a6205130
+author shenyaojin <shenyaojin@mines.edu> 1796108472 -0700
+committer shenyaojin <shenyaojin@mines.edu> 1796108472 -0700
+
+Snapshot the Mariner MOOSE source at cfd691696fe
+
+The complete tracked tree, including submodule pins, matches the Mariner master commit cfd691696fe8b4208bd1879ca6c01ee7970e2d89. Upstream base: a13a1f8073e437dd6f4ade126496dfc5e0b25aa5. The previous standalone fibeRIS snapshot is the parent. The matching runtime is archived separately from the historical environment YAML in this tree.
+

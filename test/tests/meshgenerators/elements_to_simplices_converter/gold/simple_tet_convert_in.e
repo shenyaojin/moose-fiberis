@@ -1,1 +1,0 @@
-../../elements_to_tetrahedrons_convertor/gold/simple_tet_convert_in.e

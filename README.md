@@ -1,29 +1,7 @@
-MOOSE
-=====
+# Mariner MOOSE source archive
 
-[![Build status](https://civet.inl.gov/idaholab/moose/master/branch_status.svg)](https://civet.inl.gov/repo/idaholab/moose/)
+The Git bundle contains the two Mariner commits based on public MOOSE commit `a13a1f8073e437dd6f4ade126496dfc5e0b25aa5`. The archived local commit is `cfd691696fe8b4208bd1879ca6c01ee7970e2d89`. Its tracked source tree, including the libMesh and PETSc gitlinks, is `212fc9dadca3e616711f90cb84634b0597d047ab`.
 
-The Multiphysics Object-Oriented Simulation Environment (MOOSE) is a finite-element, multiphysics framework primarily developed by [Idaho National Laboratory](http://www.inl.gov). It provides a high-level interface to some of the most sophisticated [nonlinear solver technology](http://www.mcs.anl.gov/petsc/) on the planet. MOOSE presents a straightforward API that aligns well with the real-world problems scientists and engineers need to tackle. Every detail about how an engineer interacts with MOOSE has been thought through, from the installation process through running your simulation on state of the art supercomputers, the MOOSE system will accelerate your research.
+From a checkout of this archive branch, run `bash restore-source.sh ../mariner-moose` to obtain the original local commit in a new directory. This method requires Git and read access to the public upstream repository. The `latest` snapshot uses the same source tree with the prior fibeRIS snapshot as its parent. The original `snapshot` branch retains the historical adjoint implementation.
 
-Some of the capability at your fingertips:
-
-* Fully-coupled, fully-implicit multiphysics solver
-* Dimension independent physics
-* Automatically parallel (largest runs >100,000 CPU cores!)
-* Modular development simplifies code reuse
-* Built-in mesh adaptivity
-* Continuous and Discontinuous Galerkin (DG) (at the same time!)
-* Intuitive parallel multiscale solves (see videos below)
-* Dimension agnostic, parallel geometric search (for contact related applications)
-* Flexible, pluggable graphical user interface
-* ~30 pluggable interfaces allow specialization of every part of the solve
-
-More Information
-================
-
-**For more information, including installation instructions, please see the official website: [https://mooseframework.inl.gov](https://mooseframework.inl.gov)**
-
-Contributing
-============
-
-For information on how to contribute code changes to MOOSE please [see this article](https://mooseframework.inl.gov/framework/contributing.html).
+The environment YAML inside the source tree is the historical export. The running CPU solver reported PETSc 3.24.5.

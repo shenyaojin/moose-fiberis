@@ -1,1 +1,0 @@
-../../gold/discontinuous_value_solution_uo_p1.e

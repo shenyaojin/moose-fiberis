@@ -1,1 +1,0 @@
-./../grain_tracker_test/ebsd_9.txt

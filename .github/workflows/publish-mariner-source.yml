@@ -1,0 +1,33 @@
+name: Publish verified Mariner source snapshot
+on:
+  push:
+    branches:
+      - mariner-cfd691696fe-source
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Reconstruct the archived source and publish latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags --depth=1 https://github.com/idaholab/moose.git a13a1f8073e437dd6f4ade126496dfc5e0b25aa5
+          git bundle verify mariner-changes.bundle
+          git fetch --quiet --no-tags ./mariner-changes.bundle refs/heads/master
+          test "$(git rev-parse FETCH_HEAD)" = cfd691696fe8b4208bd1879ca6c01ee7970e2d89
+          test "$(git rev-parse 'FETCH_HEAD^{tree}')" = 212fc9dadca3e616711f90cb84634b0597d047ab
+          git fetch --quiet --no-tags origin refs/heads/snapshot
+          test "$(git rev-parse FETCH_HEAD)" = 97a7366bafc077b43ee4f89b40308924a6205130
+          snapshot=$(git hash-object -w -t commit snapshot-commit.txt)
+          test "$snapshot" = fe89ee8b0335a1bee4d20129f6a3a79823aeb1e5
+          test "$(git rev-parse "$snapshot^{tree}")" = 212fc9dadca3e616711f90cb84634b0597d047ab
+          existing=$(git ls-remote --heads origin refs/heads/latest | cut -f1)
+          if [[ -n "$existing" && "$existing" != "$snapshot" ]]; then
+            echo 'The latest branch already points to another snapshot.' >&2
+            exit 1
+          fi
+          git push origin "$snapshot:refs/heads/latest"
