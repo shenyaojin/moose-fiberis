@@ -319,6 +319,27 @@ class Tests(BaseTests):
         w.vtkwin.onWrite(self.mesh_toggle)
         self.assertFalse(Testing.gold_diff(self.mesh_toggle))
 
+    def testExcludedMeshStatusSurvivesRefresh(self):
+        main_win, w = self.newWidget()
+        self.addCleanup(main_win.close)
+        w.setInputFile(self.input_file)
+        mesh = w.InputFileEditorPlugin.tree.getBlockInfo("/Mesh")
+        view = w.vtkwin
+        self.assertIsNotNone(view._reader)
+        mesh.included = False
+        w.blockChanged(mesh)
+
+        # The initialization timer calls this slot while the preview has no mesh.
+        view.onWindowRequiresUpdate()
+        self.assertIsNone(view._reader)
+        self.assertIn(view._peacock_logo, view._window)
+        self.assertEqual(view._peacock_text.getOption("text"), "Mesh block not included")
+
+        mesh.included = True
+        w.blockChanged(mesh)
+        self.assertIsNotNone(view._reader)
+        self.assertNotIn(view._peacock_logo, view._window)
+
     def testMeshCameraWithChangedInputFiles(self):
         """
         Previously we always wrote out the temporary mesh file to the same

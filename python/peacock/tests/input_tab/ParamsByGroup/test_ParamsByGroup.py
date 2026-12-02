@@ -111,6 +111,25 @@ class Tests(Testing.PeacockTester):
         row = table.findRow("param1")
         self.assertEqual(row, -1)
 
+    def testAddToEmpty(self):
+        block = BlockInfo(None, "/Foo")
+        tabs = ParamsByGroup(block, [], {})
+        tabs.addUserParam("first")
+        self.assertEqual(tabs.count(), 1)
+        self.assertIs(tabs.currentWidget(), tabs.findTable("Main"))
+        self.assertGreaterEqual(tabs.findTable("Main").findRow("first"), 0)
+        tabs.save()
+        self.assertIsNotNone(block.getParamInfo("first"))
+
+    def testAdvancedOnly(self):
+        block = BlockInfo(None, "/Foo")
+        parameter = self.createParam("p", group="Advanced")
+        block.addParameter(parameter)
+        tabs = ParamsByGroup(block, [parameter], {})
+        self.assertEqual(tabs.tabText(0), "Main")
+        self.assertEqual(tabs.tabText(1), "Advanced")
+        self.assertIs(tabs.currentWidget(), tabs.findTable("Main"))
+
 
 if __name__ == "__main__":
     Testing.run_tests()

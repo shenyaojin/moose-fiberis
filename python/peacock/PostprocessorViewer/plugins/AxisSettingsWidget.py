@@ -133,10 +133,8 @@ class AxisSettingsWidget(peacock.base.MooseWidget, QtWidgets.QWidget):
             output += ["axes{}.set_{}scale('log')".format(self._index, self._name)]
 
         # Limits
-        lims = self.get("get_{}lim")
-        output += [
-            "axes{}.set_{}lim({})".format(self._index, self._name, repr(list(lims)))
-        ]
+        lims = [float(limit) for limit in self.get("get_{}lim")]
+        output += ["axes{}.set_{}lim({})".format(self._index, self._name, lims)]
 
         return output, []
 
@@ -153,12 +151,22 @@ class AxisSettingsWidget(peacock.base.MooseWidget, QtWidgets.QWidget):
 
         # Empty: Display the limits in grey
         if (self._auto[index] == True) and (not self._axes.has_data()):
-            qobject.setText("")
+            with QtCore.QSignalBlocker(qobject):
+                qobject.setText("")
 
         elif (text == "") or (self._auto[index] == True):
-            self.set("set_{}lim", auto=True)
-            lim = self.get("get_{}lim")
-            qobject.setText(str(lim[index]))
+            # Matplotlib autoscales an entire axis. Retain the other end if the
+            # user fixed it while still following new data at the automatic end.
+            other = 1 - index
+            fixed = None if self._auto[other] else self.get("get_{}lim")[other]
+            self._axes.relim()
+            self._axes.autoscale(enable=True, axis=self._name)
+            lim = list(self.get("get_{}lim"))
+            if fixed is not None:
+                lim[other] = fixed
+                self.set("set_{}lim", *lim)
+            with QtCore.QSignalBlocker(qobject):
+                qobject.setText(str(lim[index]))
             qobject.setStyleSheet("color:#8C8C8C")
             self._auto[index] = True
         else:

@@ -294,7 +294,7 @@ Node::remove()
 const std::string &
 Node::filename() const
 {
-  return _hnv.node_pool()->stream_name();
+  return _hnv.is_null() ? _dhi->stream_name() : _hnv.node_pool()->stream_name();
 }
 
 std::string
@@ -310,13 +310,13 @@ Node::fileLocation(const bool with_column /* = true */) const
 int
 Node::line() const
 {
-  return _hnv.line();
+  return _hnv.is_null() ? _dhi->start_line() : _hnv.line();
 }
 
 int
 Node::column() const
 {
-  return _hnv.column();
+  return _hnv.is_null() ? _dhi->start_column() : _hnv.column();
 }
 
 #define valthrow()                                                                                 \
@@ -367,6 +367,9 @@ Node::vecStrVal() const
 NodeType
 Node::type() const
 {
+  // WASP leaves its document node uncommitted when the input contains only whitespace.
+  if (_hnv.is_null())
+    return NodeType::Section;
   if (_hnv.type() == wasp::BLANK_LINE)
     return NodeType::Blank;
   else if (_hnv.type() == wasp::COMMENT)
@@ -435,6 +438,8 @@ Node::path() const
 {
   if (!_override_path.empty())
     return _override_path;
+  if (_hnv.is_null())
+    return "";
   std::string node_name = std::string(_hnv.name());
   return _hnv.type() == wasp::DOCUMENT_ROOT ? "" : node_name;
 }

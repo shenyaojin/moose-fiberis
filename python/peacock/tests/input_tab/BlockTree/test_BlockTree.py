@@ -210,17 +210,17 @@ class Tests(Testing.PeacockTester):
         w = self.newWidget()
         v = w.tree.getBlockInfo("/Variables")
         b = w.tree.getBlockInfo("/Variables/u")
-        self.assertEqual(len(b.children_list), 1)
+        original_children = list(b.children_list)
+        self.assertIn("InitialCondition", original_children)
         nchilds = len(v.children_list)
         self.assertEqual(self.changed_count, 0)
         w.copyBlock(b)
         self.assertEqual(nchilds + 1, len(v.children_list))
         self.assertEqual(self.changed_count, 1)
         new_block = w.tree.getBlockInfo("/Variables/New_0")
-        self.assertEqual(len(new_block.children_list), 1)
-        self.assertEqual(["InitialCondition"], new_block.children_list)
-        item = w._path_item_map.get("/Variables/New_0/InitialCondition")
-        self.assertNotEqual(item, None)
+        self.assertEqual(original_children, new_block.children_list)
+        for child in original_children:
+            self.assertIn("/Variables/New_0/" + child, w._path_item_map)
 
         # simulate them not choosing any of the menu options
         mock_exec.return_value = None
@@ -248,10 +248,9 @@ class Tests(Testing.PeacockTester):
         self.assertEqual(self.changed_count, 3)
         p = "/Variables/%s" % v.children_list[-1]
         new_block = w.tree.getBlockInfo(p)
-        self.assertEqual(len(new_block.children_list), 1)
-        self.assertEqual(["InitialCondition"], new_block.children_list)
-        item = w._path_item_map.get("%s/InitialCondition" % p)
-        self.assertNotEqual(item, None)
+        self.assertEqual(original_children, new_block.children_list)
+        for child in original_children:
+            self.assertIn(p + "/" + child, w._path_item_map)
 
         mock_exec.return_value = None
         nchilds = len(v.children_list)

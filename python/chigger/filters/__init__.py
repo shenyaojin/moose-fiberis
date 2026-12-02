@@ -41,7 +41,9 @@ def create_basic_filter(vtkfilter_type):
 
 
 GeometryFilter = create_basic_filter(vtk.vtkCompositeDataGeometryFilter)
-IdFilter = create_basic_filter(vtk.vtkIdFilter)
+IdFilter = create_basic_filter(
+    vtk.vtkGenerateIds if hasattr(vtk, "vtkGenerateIds") else vtk.vtkIdFilter
+)
 CellCenters = create_basic_filter(vtk.vtkCellCenters)
 SelectVisiblePoints = create_basic_filter(vtk.vtkSelectVisiblePoints)
 CompositeDataProbeFilter = create_basic_filter(vtk.vtkCompositeDataProbeFilter)

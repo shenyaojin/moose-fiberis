@@ -75,6 +75,11 @@
     input = test_civet_results.py
     requirement = "The system shall include a tool for accessing CIVET testing results."
   []
+  [civet_results_local]
+    type = PythonUnitTest
+    input = test_civet_results_local.py
+    requirement = "The system shall download and cache CIVET job archives, parse timed results and caveats, and handle unavailable jobs."
+  []
   [perfgraph]
     type = PythonUnitTest
     input = test_PerfGraphReporterReader.py

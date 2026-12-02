@@ -11,6 +11,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 import mooseutils
 
 ROOT_DIR = mooseutils.git_root_dir()
@@ -22,7 +23,14 @@ class Test(unittest.TestCase):
 
     def testScript(self):
         """Test the get_news.py script"""
-        proc = main()
+        # Supply the contributor identity only in the test process.
+        env = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "user.name",
+            "GIT_CONFIG_VALUE_0": "Mariner Test Contributor",
+        }
+        with patch.dict(os.environ, env):
+            proc = main()
         self.assertFalse(proc.returncode)
 
 

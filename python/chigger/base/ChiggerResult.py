@@ -139,6 +139,7 @@ class ChiggerResult(ChiggerResultBase):
         super(ChiggerResult, self).reset()
         for src in self._sources:
             self._vtkrenderer.RemoveViewProp(src.getVTKActor())
+            src.setVTKRenderer(None)
 
     def initialize(self):
         """

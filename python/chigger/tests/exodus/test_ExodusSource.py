@@ -33,7 +33,7 @@ class TestExodusReader(unittest.TestCase):
         shutil.copyfile(os.path.abspath("../input/vector_out.e"), cls.vector)
 
         cls.multiple = "{}_multiple".format(cls.__name__)
-        cls.testfiles = chigger.utils.copyAdaptiveExodusTestFiles(cls.multiple)
+        cls.testfiles = chigger.utils.copy_adaptive_exodus_test_files(cls.multiple)
         cls.multiple += ".e"
 
     @classmethod
@@ -91,7 +91,7 @@ class TestExodusReader(unittest.TestCase):
         """
         Test exceptions.
         """
-        with self.assertRaisesRegexp(
+        with self.assertRaisesRegex(
             mooseutils.MooseException,
             'The supplied reader must be a "chigger.readers.ExodusReader", but a "int" was provided.',
         ):

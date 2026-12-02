@@ -48,8 +48,9 @@ class ParamsByGroup(QTabWidget, MooseWidget):
         super(ParamsByGroup, self).__init__(**kwds)
         self.params = params
         self.block = block
+        self.type_block_map = type_block_map
 
-        group_param_map = {}
+        group_param_map = {"Main": []} if params or block.user_added else {}
         self.group_table_map = {}
 
         for p in self.params:
@@ -59,31 +60,36 @@ class ParamsByGroup(QTabWidget, MooseWidget):
             group_param_map[group] = params
 
         for g in sorted(group_param_map.keys(), key=tabSort):
-            t = ParamsTable(self.block, group_param_map[g], type_block_map)
-            t.needBlockList.connect(self.needBlockList)
-            t.blockRenamed.connect(self.blockRenamed)
-            t.changed.connect(self.changed)
-            self.addTab(t, g)
-            self.group_table_map[g] = t
-            t.updateWatchers()
+            self._addGroup(g, group_param_map[g])
 
-        main = self.group_table_map.get("Main")
-        self.setCurrentWidget(main)
         if self.block.user_added:
-            main.addName(self.block.name)
+            self.addName(self.block.name)
         self.setup()
 
+    def _addGroup(self, name, parameters):
+        table = ParamsTable(self.block, parameters, self.type_block_map)
+        table.needBlockList.connect(self.needBlockList)
+        table.blockRenamed.connect(self.blockRenamed)
+        table.changed.connect(self.changed)
+        self.addTab(table, name)
+        self.group_table_map[name] = table
+        table.updateWatchers()
+        return table
+
+    def _mainTable(self):
+        # An empty block has no tabs until a name, type, or user parameter needs editing.
+        if "Main" not in self.group_table_map:
+            return self._addGroup("Main", [])
+        return self.group_table_map["Main"]
+
     def addName(self, name):
-        main = self.group_table_map.get("Main")
-        main.addName(name)
+        self._mainTable().addName(name)
 
     def updateType(self, type_name):
-        main = self.group_table_map.get("Main")
-        main.updateType(type_name)
+        self._mainTable().updateType(type_name)
 
     def addUserParam(self, param):
-        main = self.group_table_map.get("Main")
-        return main.addUserParam(param)
+        return self._mainTable().addUserParam(param)
 
     def setWatchedBlockList(self, path, children):
         for i in range(self.count()):

@@ -14,6 +14,7 @@
 #include "MooseSyntax.h"
 #include "FluidPropertiesApp.h"
 #include "ChemicalReactionsApp.h"
+#include "OptimizationApp.h"
 
 InputParameters
 PorousFlowApp::validParams()
@@ -44,6 +45,7 @@ PorousFlowApp::registerApps()
   SolidMechanicsApp::registerApps();
   FluidPropertiesApp::registerApps();
   ChemicalReactionsApp::registerApps();
+  OptimizationApp::registerApps();
 }
 
 void
@@ -52,6 +54,7 @@ PorousFlowApp::registerAll(Factory & f, ActionFactory & af, Syntax & syntax)
   SolidMechanicsApp::registerAll(f, af, syntax);
   FluidPropertiesApp::registerAll(f, af, syntax);
   ChemicalReactionsApp::registerAll(f, af, syntax);
+  OptimizationApp::registerAll(f, af, syntax);
   Registry::registerObjectsTo(f, {"PorousFlowApp"});
   Registry::registerActionsTo(af, {"PorousFlowApp"});
 

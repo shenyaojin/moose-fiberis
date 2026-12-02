@@ -11,6 +11,9 @@
 from peacock.Input.ExecutableInfo import ExecutableInfo
 from peacock.Input.InputTree import InputTree
 import os
+import subprocess
+import tempfile
+from pathlib import Path
 from peacock.utils import Testing
 from PyQt5 import QtWidgets
 
@@ -24,7 +27,8 @@ class Tests(Testing.PeacockTester):
         base = os.path.dirname(os.path.realpath(__file__))
         self.transient_gold = os.path.join(base, "gold/transient.i")
         self.fsp = "../../common/fsp_test.i"
-        self.fsp_gold = os.path.join(base, "gold/fsp_test.i")
+        self.fsp_gold = os.path.join(base, "../InputFileEditor/gold/fsp_test.i")
+        self.invalid_fsp = os.path.join(base, "gold/fsp_test.i")
         self.simple_diffusion = "../../common/simple_diffusion.i"
         self.simple_diffusion_gold = os.path.join(base, "gold/simple_diffusion.i")
         self.lcf1 = "../../common/lcf1.i"
@@ -66,8 +70,25 @@ class Tests(Testing.PeacockTester):
         self.checkFile(t.getInputFileString(), self.lcf1_gold, True)
 
     def testFSP(self):
-        t = self.createTree(input_file=self.fsp)
-        self.checkFile(t.getInputFileString(), self.fsp_gold, True)
+        tree = self.createTree(input_file=self.fsp)
+        text = tree.getInputFileString()
+        self.checkFile(text, self.fsp_gold, True)
+        app = Testing.find_moose_test_exe(dirname="modules/combined", exe_base="combined")
+        with tempfile.TemporaryDirectory() as directory:
+            generated = Path(directory) / "split.i"
+            generated.write_text(text)
+            options = ["--check-input", "--error-unused"]
+            valid = subprocess.run(
+                [app, "-i", str(generated), *options], capture_output=True, text=True
+            )
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            invalid = subprocess.run(
+                [app, "-i", self.invalid_fsp, *options], capture_output=True, text=True
+            )
+            self.assertNotEqual(invalid.returncode, 0)
+            for component in ("u", "v"):
+                self.assertIn(f"Preconditioning/FSP/{component}/symbol_names",
+                              invalid.stdout + invalid.stderr)
 
     def testSimpleDiffusion(self):
         t = self.createTree(input_file=self.simple_diffusion)
@@ -202,12 +223,11 @@ class Tests(Testing.PeacockTester):
         bcs = root.children["BCs"]
         pname = "boundary"
         tmp = bcs.star_node.types["DirichletBC"]
-        p = tmp.parameters[pname]
-        p.user_added = True
-        tmp.removeUserParam(pname)
-        p = bcs.star_node.parameters[pname]
-        p.user_added = True
-        bcs.star_node.removeUserParam(pname)
+        self.assertIn(pname, tmp.parameters)
+        for block in (tmp, bcs.star_node):
+            if pname in block.parameters:
+                block.parameters[pname].user_added = True
+                block.removeUserParam(pname)
         tmp_tree = InputTree(app_info)
 
         tmp_tree.setInputFileData(t.getInputFileString())

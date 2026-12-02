@@ -44,9 +44,7 @@ class AxesSettingsPlugin(QtWidgets.QGroupBox, PostprocessorPlugin):
     axesModified = QtCore.pyqtSignal()
 
     def __init__(self, *args, **kwargs):
-        peacock.base.MooseWidget.__init__(self)
-        QtWidgets.QWidget.__init__(self, *args)
-        PostprocessorPlugin.__init__(self, **kwargs)
+        super().__init__(*args, **kwargs)
 
         self.MainLayout = QtWidgets.QVBoxLayout()
         self.setLayout(self.MainLayout)

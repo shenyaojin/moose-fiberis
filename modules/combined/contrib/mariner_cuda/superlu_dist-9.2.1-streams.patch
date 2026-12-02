@@ -1,0 +1,48 @@
+diff --git a/SRC/complex16/pzgstrf.c b/SRC/complex16/pzgstrf.c
+index 720298b..de589e7 100755
+--- a/SRC/complex16/pzgstrf.c
++++ b/SRC/complex16/pzgstrf.c
+@@ -1866,7 +1866,10 @@ pzgstrf(superlu_dist_options_t * options, int m, int n, double anorm,
+         gpuFree( (void*)dA ); /* Sherry added */
+         gpuFree( (void*)dB );
+         gpuFree( (void*)dC );
+-        for (i = 0; i < nstreams; i++) destroy_handle(handle[i]);
++        for (i = 0; i < nstreams; i++) {
++            destroy_handle(handle[i]);
++            checkGPU(gpuStreamDestroy(streams[i]));
++        }
+         SUPERLU_FREE( handle );
+         SUPERLU_FREE( streams );
+         SUPERLU_FREE( stream_end_col );
+diff --git a/SRC/double/pdgstrf.c b/SRC/double/pdgstrf.c
+index 33c06ea..ac2471d 100755
+--- a/SRC/double/pdgstrf.c
++++ b/SRC/double/pdgstrf.c
+@@ -1866,7 +1866,10 @@ pdgstrf(superlu_dist_options_t * options, int m, int n, double anorm,
+         gpuFree( (void*)dA ); /* Sherry added */
+         gpuFree( (void*)dB );
+         gpuFree( (void*)dC );
+-        for (i = 0; i < nstreams; i++) destroy_handle(handle[i]);
++        for (i = 0; i < nstreams; i++) {
++            destroy_handle(handle[i]);
++            checkGPU(gpuStreamDestroy(streams[i]));
++        }
+         SUPERLU_FREE( handle );
+         SUPERLU_FREE( streams );
+         SUPERLU_FREE( stream_end_col );
+diff --git a/SRC/single/psgstrf.c b/SRC/single/psgstrf.c
+index a0b79f4..15ababa 100755
+--- a/SRC/single/psgstrf.c
++++ b/SRC/single/psgstrf.c
+@@ -1866,7 +1866,10 @@ psgstrf(superlu_dist_options_t * options, int m, int n, float anorm,
+         gpuFree( (void*)dA ); /* Sherry added */
+         gpuFree( (void*)dB );
+         gpuFree( (void*)dC );
+-        for (i = 0; i < nstreams; i++) destroy_handle(handle[i]);
++        for (i = 0; i < nstreams; i++) {
++            destroy_handle(handle[i]);
++            checkGPU(gpuStreamDestroy(streams[i]));
++        }
+         SUPERLU_FREE( handle );
+         SUPERLU_FREE( streams );
+         SUPERLU_FREE( stream_end_col );

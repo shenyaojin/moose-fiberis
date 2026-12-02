@@ -1,0 +1,10 @@
+--- a/src/mat/impls/aij/mpi/strumpack/strumpack.c
++++ b/src/mat/impls/aij/mpi/strumpack/strumpack.c
+@@ -1089,6 +1089,7 @@
+ #endif
+   /* Create the factorization matrix */
+   PetscCall(MatCreate(PetscObjectComm((PetscObject)A), &B));
++  if (A->factorprefix) PetscCall(MatSetOptionsPrefix(B, A->factorprefix));
+   PetscCall(MatSetSizes(B, A->rmap->n, A->cmap->n, M, N));
+   PetscCall(PetscStrallocpy("strumpack", &((PetscObject)B)->type_name));
+   PetscCall(MatSetUp(B));

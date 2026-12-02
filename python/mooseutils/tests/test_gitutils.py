@@ -8,12 +8,11 @@
 # Licensed under LGPL 2.1, please see LICENSE for details
 # https://www.gnu.org/licenses/lgpl-2.1.html
 import os
-import shutil
+from pathlib import Path
 import unittest
 import mock
 import tempfile
 import subprocess
-import platform
 import mooseutils
 
 # from mooseutils.gitutils import git_submodule_info
@@ -32,17 +31,6 @@ class Test(unittest.TestCase):
     def testGitCommit(self):
         c = mooseutils.git_commit()
         self.assertEqual(len(c), 40)
-
-    @unittest.skipIf(not mooseutils.git_is_repo(), "Not a Git repository")
-    def testGitCommitMessage(self):
-        c = "b863a496dbf1449853be6978c8ac1a9c242d389b"  # beautiful commit
-        msg = mooseutils.git_commit_message(c)
-        self.assertIn("The name is, just so long", msg)
-
-    @unittest.skipIf(not mooseutils.git_is_repo(), "Not a Git repository")
-    def testGitMergeCommits(self):
-        merges = mooseutils.git_merge_commits()
-        self.assertEqual(len(merges[0]), 40)
 
     @unittest.skipIf(not mooseutils.git_is_repo(), "Not a Git repository")
     def testGitLsFiles(self):
@@ -104,41 +92,6 @@ class Test(unittest.TestCase):
         with self.assertRaises(SystemError):
             ver = mooseutils.git_version()
 
-    @unittest.skip("Fails on CIVET and I can't reproduce it")
-    def testGitAuthors(self):
-        names = mooseutils.git_authors(mooseutils.__file__)
-        self.assertIn("Andrew E. Slaughter", names)
-
-        with self.assertRaises(OSError) as e:
-            mooseutils.git_authors("wrong")
-
-    @unittest.skip("Fails on CIVET and I can't reproduce it")
-    def testCommitters(self):
-        names = mooseutils.git_committers(mooseutils.__file__)
-        self.assertIn("Andrew E. Slaughter", names)
-        with self.assertRaises(OSError) as e:
-            mooseutils.git_authors("wrong")
-
-        names = mooseutils.git_committers(mooseutils.__file__, "--merges")
-        self.assertIn("Logan Harbour", names)
-
-    def testGitLines(self):
-        with open(__file__, "r") as fid:
-            lines = fid.readlines()
-
-        n_with_blank = len(lines)
-        n_no_blank = n_with_blank - len([l for l in lines if not l.strip()])
-
-        counts = mooseutils.git_lines(__file__)
-        self.assertIn("Andrew E. Slaughter", counts)
-        self.assertTrue(counts["Andrew E. Slaughter"] > 0)
-        self.assertEqual(n_no_blank, sum(list(counts.values())))
-
-        counts = mooseutils.git_lines(__file__, blank=True)
-        self.assertIn("Andrew E. Slaughter", counts)
-        self.assertTrue(counts["Andrew E. Slaughter"] > 0)
-        self.assertEqual(n_with_blank, sum(list(counts.values())))
-
     def testGitLocalPath(self):
         filename = os.path.abspath(__file__)
         local = mooseutils.git_localpath(filename)
@@ -196,6 +149,92 @@ class Test(unittest.TestCase):
         ) as mock_check_output:
             self.assertFalse(mooseutils.git_is_branch("main", "/working/dir"))
         mock_check_output.assert_called_once()
+
+
+class TestLocalGitHistory(unittest.TestCase):
+    """Use a real merge with two known contributors in a repository outside the checkout."""
+
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.repo = Path(temp.name)
+        cls.notes = cls.repo / "notes.txt"
+
+        def git(*args, contributor="River One"):
+            env = dict(
+                os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
+            )
+            return subprocess.check_output(
+                [
+                    "git",
+                    "-c",
+                    f"user.name={contributor}",
+                    "-c",
+                    "user.email=test@example.org",
+                    *args,
+                ],
+                cwd=cls.repo,
+                env=env,
+                text=True,
+            ).strip()
+
+        git("init", "-q", "-b", "main")
+        cls.notes.write_text("first line\n\nmiddle line\nlast line\n")
+        git("add", "notes.txt")
+        git("commit", "-qm", "Initial line history")
+        cls.initial = git("rev-parse", "HEAD")
+
+        git("checkout", "-qb", "feature")
+        cls.notes.write_text("first line\n\nmiddle line\nfeature line\n")
+        git("commit", "-qam", "Edit the last line", contributor="Lane Two")
+        cls.feature = git("rev-parse", "HEAD")
+
+        git("checkout", "-q", "main")
+        cls.notes.write_text("main line\n\nmiddle line\nlast line\n")
+        git("commit", "-qam", "Edit the first line")
+        cls.main_parent = git("rev-parse", "HEAD")
+        git("merge", "-q", "--no-ff", "-m", "Join the two edits", "feature")
+
+    def testGitCommitMessage(self):
+        self.assertEqual(
+            mooseutils.git_commit_message(self.initial, self.repo),
+            "Initial line history",
+        )
+
+    def testGitMergeCommits(self):
+        self.assertEqual(
+            mooseutils.git_merge_commits(self.repo), [self.main_parent, self.feature]
+        )
+
+    def testGitAuthors(self):
+        self.assertCountEqual(
+            mooseutils.git_authors(self.notes), ["River One", "Lane Two"]
+        )
+        with self.assertRaises(OSError):
+            mooseutils.git_authors(self.repo / "missing")
+
+    def testCommitters(self):
+        self.assertEqual(
+            mooseutils.git_committers(self.notes), {"River One": 3, "Lane Two": 1}
+        )
+        self.assertEqual(
+            mooseutils.git_committers(self.notes, "--merges"), {"River One": 1}
+        )
+        self.assertEqual(
+            mooseutils.git_committers(self.notes, ["--merges"]), {"River One": 1}
+        )
+        with self.assertRaises(OSError):
+            mooseutils.git_committers(self.repo / "missing")
+
+    def testGitLines(self):
+        self.assertEqual(
+            mooseutils.git_lines(self.notes), {"River One": 2, "Lane Two": 1}
+        )
+        self.assertEqual(
+            mooseutils.git_lines(self.notes, blank=True),
+            {"River One": 3, "Lane Two": 1},
+        )
 
 
 if __name__ == "__main__":

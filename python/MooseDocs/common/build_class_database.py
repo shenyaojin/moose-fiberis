@@ -129,7 +129,8 @@ def _match_definition(objects, filename, match):
     """Class definition match function."""
     name = match.group("class")
 
-    hdr = filename.replace("/src/", "/include/")[:-2] + ".h"
+    header = "/include/".join(filename.rsplit("/src/", 1))
+    hdr = os.path.splitext(header)[0] + ".h"
     if not os.path.exists(hdr):
         hdr = None
     else:

@@ -87,6 +87,7 @@ endif
 ifeq ($(POROUS_FLOW),yes)
         CHEMICAL_REACTIONS          := yes
         FLUID_PROPERTIES            := yes
+        OPTIMIZATION                := yes
         SOLID_MECHANICS             := yes
 endif
 
@@ -312,7 +313,7 @@ endif
 ifeq ($(POROUS_FLOW),yes)
   APPLICATION_DIR    := $(MOOSE_DIR)/modules/porous_flow
   APPLICATION_NAME   := porous_flow
-  DEPEND_MODULES     := solid_mechanics fluid_properties chemical_reactions
+  DEPEND_MODULES     := solid_mechanics fluid_properties chemical_reactions optimization
   SUFFIX             := pflow
   include $(FRAMEWORK_DIR)/app.mk
 endif

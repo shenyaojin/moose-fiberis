@@ -14,7 +14,7 @@ from . import qtutils
 import time
 import unittest
 import glob, shutil
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtWidgets, sip
 from .. import PeacockApp
 import inspect
 
@@ -186,9 +186,11 @@ class PeacockTester(unittest.TestCase):
         setupTestCache(self.__class__)
         clean_files()
 
-    def run_finished(self, current, total):
-        if current == total:
-            self.finished = True
+    def _job_started(self):
+        self.finished = False
+
+    def _job_finished(self, exit_code, status):
+        self.finished = True
 
     def createPeacockApp(self, args):
         from peacock import PeacockApp
@@ -197,9 +199,9 @@ class PeacockTester(unittest.TestCase):
             ["-size", "1024", "1024", "-w", os.getcwd()] + args
         )
         process_events(4)
-        self.app.main_widget.tab_plugin.ExecuteTabPlugin.ExecuteRunnerPlugin.runProgress.connect(
-            self.run_finished
-        )
+        runner = self.app.main_widget.tab_plugin.ExecuteTabPlugin.ExecuteRunnerPlugin.runner
+        runner.started.connect(self._job_started)
+        runner.finished.connect(self._job_finished)
         return self.app
 
     def checkImage(self, filename, allowed=0.95):
@@ -229,6 +231,15 @@ class PeacockImageTestCase(unittest.TestCase):
     """
     Base test object for unittests that require image comparisons.
     """
+
+    def tearDown(self):
+        # Destroy this case's own window while its QApplication and VTK context are alive.
+        widget = self.__dict__.get("_widget")
+        if isinstance(widget, QtWidgets.QWidget) and not sip.isdeleted(widget) and widget.isWindow():
+            widget.close()
+            widget.deleteLater()
+            QtCore.QCoreApplication.sendPostedEvents(widget, QtCore.QEvent.DeferredDelete)
+        super().tearDown()
 
     @classmethod
     def setUpClass(cls):

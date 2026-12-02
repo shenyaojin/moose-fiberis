@@ -8,6 +8,7 @@
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
 import os
+from unittest.mock import patch
 from TestHarnessTestCase import TestHarnessTestCase
 
 
@@ -17,14 +18,9 @@ class TestHarnessTester(TestHarnessTestCase):
         Test that the display required is working.
         """
 
-        display = os.getenv("DISPLAY", None)
-        if display:
-            os.unsetenv("DISPLAY")
-
-        output = self.runTests("--no-color", "-i", "display_required").output
+        with patch.dict(os.environ):
+            os.environ.pop("DISPLAY", None)
+            output = self.runTests("--no-color", "-i", "display_required").output
         self.assertRegex(
             output, r"test_harness\.display_required.*? \[NO DISPLAY\] SKIP"
         )
-
-        if display:
-            os.putenv("DISPLAY", display)

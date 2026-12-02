@@ -43,6 +43,13 @@ class VolumeAxes(base.ChiggerResultBase):
         super(VolumeAxes, self).__init__(renderer=result.getVTKRenderer(), **kwargs)
 
         self._vtkactor = vtk.vtkCubeAxesActor()
+        if (vtk.VTK_MAJOR_VERSION, vtk.VTK_MINOR_VERSION) >= (9, 6):
+            # VTK 9.6 scales vector glyphs by font size / vtkTextProperty's default.
+            # A unit font scale preserves the pixel height set by the cube axes' ScreenSize.
+            unit_size = vtk.vtkTextProperty().GetFontSize()
+            for axis in range(3):
+                self._vtkactor.GetTitleTextProperty(axis).SetFontSize(unit_size)
+                self._vtkactor.GetLabelTextProperty(axis).SetFontSize(unit_size)
         self._result = result
 
     def reset(self):

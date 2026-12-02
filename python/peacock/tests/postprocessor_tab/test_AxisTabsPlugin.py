@@ -71,6 +71,26 @@ class TestAxisTabsPlugin(Testing.PeacockImageTestCase):
             self.assertEqual(float(self._tabs[i].RangeMinimum.text()), ranges[i][0])
             self.assertEqual(float(self._tabs[i].RangeMaximum.text()), ranges[i][1])
 
+    def testAutoWithOneFixedLimit(self):
+        self.plot()
+        tab = self._tabs[1]
+        axes = self._window.axes()[0]
+        tab.RangeMinimum.setText("1")
+        tab.RangeMinimum.editingFinished.emit()
+        axes.plot([0, 1], [100, 200])
+        tab.setLimit(1)
+        self.assertEqual(axes.get_ylim()[0], 1)
+        self.assertGreater(axes.get_ylim()[1], 200)
+
+        tab.RangeMinimum.clear()
+        tab.RangeMinimum.editingFinished.emit()
+        tab.RangeMaximum.setText("201")
+        tab.RangeMaximum.editingFinished.emit()
+        axes.plot([0, 1], [-100, 0])
+        tab.setLimit(0)
+        self.assertLess(axes.get_ylim()[0], -100)
+        self.assertEqual(axes.get_ylim()[1], 201)
+
     def testCustom(self):
         """
         Test that the limits and labels can be customized.

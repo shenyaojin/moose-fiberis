@@ -104,7 +104,6 @@ class InputFile(object):
         try:
             self.filename = os.path.abspath(filename)
             root = hit.parse(os.path.abspath(filename), data)
-            hit.explode(root)
             w = DupWalker(os.path.abspath(filename))
             root.walk(w, hit.NodeType.Field)
             if w.errors:

@@ -162,8 +162,7 @@ class InputTree(object):
                 param_info = self.addUserParam(
                     path, param_node.path(), param_node.raw()
                 )
-            else:
-                param_info.value = param_node.raw()
+            param_info.rememberInputValue(param_node)
             if param_info.name == "active":
                 active = param_info.value.split()
                 param_info.parent.removeUserParam("active", True)
