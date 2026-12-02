@@ -98,7 +98,7 @@ class TestDiffusion2DSymmetryNonOrthogonal(unittest.TestCase):
             "diffusion-2d-symmetry.i",
             5,
             "Mesh/gmg/elem_type=TRI3",
-            file_base="diffusion-2d-symmetry",
+            file_base="diffusion-2d-symmetry-nonorthogonal",
         )
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
@@ -122,7 +122,7 @@ class TestAdvection2DSymmetryNonOrthogonal(unittest.TestCase):
             "advection-2d-symmetry.i",
             5,
             "Mesh/gmg/elem_type=TRI3 Convergence/linear/max_iterations=20",
-            file_base="advection-2d-symmetry",
+            file_base="advection-2d-symmetry-nonorthogonal",
         )
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
