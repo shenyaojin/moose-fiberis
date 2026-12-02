@@ -135,5 +135,4 @@ ny = 2
   multi_system_fixed_point_convergence = linear
   petsc_options_iname = '-pc_type -pc_hypre_type'
   petsc_options_value = 'hypre boomeramg'
-  linear_convergence = linear
 []

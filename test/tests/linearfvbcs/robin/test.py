@@ -10,7 +10,7 @@ def run_spatial(*args, **kwargs):
 
 class TestDiffusion1DRobin(unittest.TestCase):
     def test(self):
-        df1 = run_spatial("diffusion-1d-robin.i", 4, file_base="diffusion-1d-robin_csv")
+        df1 = run_spatial("diffusion-1d-robin.i", 4, file_base="diffusion-1d-robin-{}_csv")
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
             df1,
@@ -29,7 +29,7 @@ class TestDiffusion1DRobin(unittest.TestCase):
 
 class TestAdvection1DRobin(unittest.TestCase):
     def test(self):
-        df1 = run_spatial("advection-1d-robin.i", 4, file_base="advection-1d-robin_csv")
+        df1 = run_spatial("advection-1d-robin.i", 4, file_base="advection-1d-robin-{}_csv")
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
             df1,
@@ -48,7 +48,7 @@ class TestAdvection1DRobin(unittest.TestCase):
 
 class TestDiffusion2DRobin(unittest.TestCase):
     def test(self):
-        df1 = run_spatial("diffusion-2d-robin.i", 4, file_base="diffusion-2d-robin_csv")
+        df1 = run_spatial("diffusion-2d-robin.i", 4, file_base="diffusion-2d-robin-{}_csv")
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
             df1,
@@ -67,7 +67,7 @@ class TestDiffusion2DRobin(unittest.TestCase):
 
 class TestAdvection2DRobin(unittest.TestCase):
     def test(self):
-        df1 = run_spatial("advection-2d-robin.i", 4, file_base="advection-2d-robin_csv")
+        df1 = run_spatial("advection-2d-robin.i", 4, file_base="advection-2d-robin-{}_csv")
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
             df1,
@@ -88,9 +88,10 @@ class TestDiffusion2DRobinNonOrthogonal(unittest.TestCase):
     def test(self):
         df1 = run_spatial(
             "diffusion-2d-robin.i",
-            4,
+            6,
             "Mesh/gmg/elem_type=TRI3",
-            file_base="diffusion-2d-robin_csv",
+            "Convergence/linear/max_iterations=12",
+            file_base="diffusion-2d-robin-nonorthogonal-{}_csv",
         )
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
@@ -111,10 +112,9 @@ class TestDiffusion2DRobinNonOrthogonal(unittest.TestCase):
 class TestAdvection2DRobinNonOrthogonal(unittest.TestCase):
     def test(self):
         df1 = run_spatial(
-            "advection-2d-robin.i",
+            "advection-2d-robin-tri.i",
             4,
-            "Mesh/gmg/elem_type=TRI3",
-            file_base="advection-2d-robin_csv",
+            file_base="advection-2d-robin-nonorthogonal-{}_csv",
         )
         fig = mms.ConvergencePlot(xlabel="Element Size  ($h$)", ylabel="$L_2$ Error")
         fig.plot(
