@@ -165,7 +165,9 @@ class Line(base.ChiggerObject):
 
         # Apply the line/point settings
         if self.isOptionValid("color"):
-            self._vtkplot.SetColor(*self.getOption("color"))
+            # vtkPlot now names the original floating-point color setter SetColorF.
+            set_color = getattr(self._vtkplot, "SetColorF", self._vtkplot.SetColor)
+            set_color(*self.getOption("color"))
 
         if self.isOptionValid("width"):
             self._vtkplot.SetWidth(self.getOption("width"))

@@ -10,6 +10,7 @@
 
 from peacock.utils import Testing
 from peacock.Input.ParameterInfo import ParameterInfo
+from pyhit import hit
 
 try:
     from cStringIO import StringIO
@@ -88,6 +89,16 @@ class Tests(Testing.PeacockTester):
             group_name="group",
             required=True,
         )
+
+    def testQuotedScalarRoundTrip(self):
+        value = ParameterInfo(None, "value")
+        value.cpp_type = "std::string"
+        root = hit.parse("test.i", 'value = "uv" # selected split')
+        field = root.find("value")
+        value.rememberInputValue(field)
+        self.assertEqual(value.inputFileValue(), '"uv"')
+        value.value = "new name"
+        self.assertEqual(value.inputFileValue(), "'new name'")
 
     def testCopy(self):
         p = ParameterInfo(None, "p0")

@@ -32,6 +32,11 @@ class Tests(Testing.PeacockTester):
         with open(fname, "w") as f:
             f.write(s)
 
+    def testNestedPath(self):
+        input_file = InputFile()
+        input_file.readInputData("[group/subgroup]\n  parameter = value\n[]\n", "nested.i")
+        self.assertIsNotNone(input_file.root_node.find("group/subgroup/parameter"))
+
     def testFailures(self):
         input_file = InputFile()
         with self.assertRaises(PeacockException.PeacockException):

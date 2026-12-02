@@ -8,6 +8,8 @@
 # Licensed under LGPL 2.1, please see LICENSE for details
 # https://www.gnu.org/licenses/lgpl-2.1.html
 import os
+from pathlib import Path
+import tempfile
 import unittest
 import mock
 from moosesyntax.nodes import (
@@ -153,6 +155,17 @@ class TestObjectNodeBase(unittest.TestCase):
     def testHeader(self):
         r = ObjectNodeBase(None, "a", header="foo")
         self.assertEqual(r.header, "foo")
+
+    def testCheckoutUnderSourceAndIncludeDirectories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            module = Path(temp) / "include" / "src" / "checkout" / "framework"
+            source = module / "src" / "kernels" / "Example.C"
+            header = module / "include" / "kernels" / "Example.h"
+            source.parent.mkdir(parents=True)
+            source.touch()
+            obj = ObjectNodeBase(None, "Example", source=str(source))
+            self.assertEqual(obj.header, str(header))
+            self.assertEqual(obj.markdown, "kernels/Example.md")
 
     def testMarkdown(self):
         r = ObjectNodeBase(None, "a", header="/include/foo/bar.h")

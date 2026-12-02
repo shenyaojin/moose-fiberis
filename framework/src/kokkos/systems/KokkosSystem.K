@@ -305,8 +305,7 @@ System::getNodalBCDofs(const NodalBCBase * nbc, Array<bool> & dofs)
   for (auto node : nbc->getContiguousNodes())
     dofs[_local_node_dof_index[var][node]] = true;
 
-  // Let remote processes know about ghost DOFs associated with nodal BCs not to compute
-  // residual on them
+  // Let remote processes know about ghost DOFs associated with nodal BCs not to contribute on them
 
   auto num_procs = _comm.size();
 
@@ -508,10 +507,10 @@ System::reinit()
 
   dof_id_type num_elems = kokkosMesh().getNumLocalElements();
 
-  _thread.resize({kokkosAssembly().getMaxQpsPerElem(),
-                  num_elems,
-                  _active_variables.size(),
-                  _active_solution_tags.size()});
+  _thread.resize(kokkosAssembly().getMaxQpsPerElem(),
+                 num_elems,
+                 _active_variables.size(),
+                 _active_solution_tags.size());
 
   ::Kokkos::RangePolicy<ExecSpace, ::Kokkos::IndexType<ThreadID>> policy(0, _thread.size());
   ::Kokkos::parallel_for(policy, *this);

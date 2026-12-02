@@ -16,6 +16,7 @@ from . import base
 from . import annotations
 from . import observers
 from . import misc
+from .graphs import Graph
 
 VTK_MAJOR_VERSION = vtk.vtkVersion.GetVTKMajorVersion()
 
@@ -60,11 +61,12 @@ class RenderWindow(base.ChiggerObject):
         opt.add("smoothing", False, "Enable VTK render window smoothing options.")
         opt.add(
             "antialiasing",
-            0,
+            None,
             "Number of antialiasing frames to perform "
             "(set vtkRenderWindow::SetMultiSamples).",
             vtype=int,
         )
+        opt.add("fxaa", "Override automatic use of fast approximate antialiasing.", vtype=bool)
 
         # Observers
         opt.add(
@@ -255,7 +257,7 @@ class RenderWindow(base.ChiggerObject):
         self._results[0].updateOptions(self._options)
 
         # vtkRenderWindow Settings
-        if self.isOptionValid("offscreen"):
+        if self.isOptionValid("offscreen") and not self.getOption("test"):
             self.__vtkwindow.SetOffScreenRendering(self.getOption("offscreen"))
 
         if self.isOptionValid("smoothing"):
@@ -267,6 +269,40 @@ class RenderWindow(base.ChiggerObject):
         if self.isOptionValid("size"):
             self.__vtkwindow.SetSize(self.getOption("size"))
 
+        graph = any(isinstance(result, Graph) for result in self._results)
+        data_results = [
+            result for result in self._results if isinstance(result, base.ChiggerResult)
+        ]
+        sources = [source for result in data_results for source in result.getSources()]
+        geometric_lines = any(
+            getattr(source, "usesNativeLines", lambda: False)() for source in sources
+        )
+        native_lines = VTK_MAJOR_VERSION >= 9 and (graph or geometric_lines)
+        translucent = VTK_MAJOR_VERSION >= 9 and any(
+            getattr(result, "usesDepthSorting", lambda: False)() for result in data_results
+        )
+        requested = self.getOption("antialiasing")
+        coverage_samples = 4 if requested is None else requested
+        if VTK_MAJOR_VERSION >= 9 and hasattr(
+            self.__vtkwindow, "GetGlobalMaximumNumberOfMultiSamples"
+        ):
+            maximum = self.__vtkwindow.GetGlobalMaximumNumberOfMultiSamples()
+            coverage_samples = min(coverage_samples, maximum)
+        samples = coverage_samples if requested is not None or native_lines or translucent else 0
+        first_render = self.__vtkwindow.GetNeverRendered()
+        if native_lines or translucent or (
+            VTK_MAJOR_VERSION >= 9 and first_render and requested is not None
+        ):
+            # The device chooses its multisample framebuffer when it first renders.
+            self.__vtkwindow.SetMultiSamples(samples)
+        live_single_sample = (
+            VTK_MAJOR_VERSION >= 9
+            and not first_render
+            and self.__vtkwindow.GetMultiSamples() == 0
+            and not native_lines
+            and len(data_results) == 1
+            and samples > 0
+        )
         self.__vtkwindow.Render()
 
         # Setup the result objects
@@ -277,18 +313,39 @@ class RenderWindow(base.ChiggerObject):
 
         for result in self._results:
             renderer = result.getVTKRenderer()
-            if self.isOptionValid("antialiasing"):
-                if VTK_MAJOR_VERSION < 8:
-                    self.__vtkwindow.SetAAFrames(self.getOption("antialiasing"))
-                else:
-                    renderer.SetUseFXAA(True)
-                    self.__vtkwindow.SetMultiSamples(self.getOption("antialiasing"))
+            if VTK_MAJOR_VERSION < 8:
+                self.__vtkwindow.SetAAFrames(samples)
+            else:
+                renderer.SetUseFXAA(not native_lines)
+                if live_single_sample:
+                    default_steps = vtk.vtkFXAAOptions().GetEndpointSearchIterations()
+                    renderer.GetFXAAOptions().SetEndpointSearchIterations(max(default_steps, samples))
+                elif not native_lines:
+                    self.__vtkwindow.SetMultiSamples(samples)
 
             if not self.__vtkwindow.HasRenderer(renderer):
                 self.__vtkwindow.AddRenderer(renderer)
             if result.needsUpdate():
                 result.update()
             n = max(n, renderer.GetLayer() + 1)
+        if VTK_MAJOR_VERSION >= 9 and any(
+            getattr(source, "usesMultisampling", lambda: False)()
+            for source in sources
+        ):
+            # Exodus has now read the mesh, resolved the selected variables, and
+            # applied the result's requested representation to its sources.
+            self.__vtkwindow.SetMultiSamples(coverage_samples)
+            for result in self._results:
+                result.getVTKRenderer().SetUseFXAA(False)
+
+        if graph and VTK_MAJOR_VERSION >= 9 and self.getOption("antialiasing") is None:
+            if any(result.usesPixelGrid() for result in self._results if isinstance(result, Graph)):
+                self.__vtkwindow.SetMultiSamples(0)
+
+        if VTK_MAJOR_VERSION >= 8 and self.isOptionValid("fxaa"):
+            for result in self._results:
+                result.getVTKRenderer().SetUseFXAA(self.getOption("fxaa"))
+
         self.__vtkwindow.SetNumberOfLayers(n)
 
         if (self.__active is None) and len(self._results) > 1:

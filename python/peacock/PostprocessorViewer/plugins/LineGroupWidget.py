@@ -14,7 +14,7 @@ import mooseutils
 from .LineSettingsWidget import LineSettingsWidget
 
 
-class LineGroupWidget(peacock.base.MooseWidget, QtWidgets.QGroupBox):
+class LineGroupWidget(QtWidgets.QGroupBox, peacock.base.MooseWidget):
     """
     A GroupBox containing the artist toggles for each postprocessor in the supplied data object.
 
@@ -38,8 +38,7 @@ class LineGroupWidget(peacock.base.MooseWidget, QtWidgets.QGroupBox):
     axesModified = QtCore.pyqtSignal()
 
     def __init__(self, axes, data, cycle, *args, **kwargs):
-        super(LineGroupWidget, self).__init__(**kwargs)
-        QtWidgets.QWidget.__init__(self, *args)
+        super().__init__(*args, **kwargs)
 
         # Extract the line style/color cycle (for testing)
         self._cycle = cycle

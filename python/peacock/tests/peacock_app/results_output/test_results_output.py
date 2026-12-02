@@ -78,7 +78,7 @@ class Tests(Testing.PeacockTester):
             pressure_dir = os.path.join(
                 os.environ["MOOSE_DIR"],
                 "modules",
-                "tensor_mechanics",
+                "solid_mechanics",
                 "test",
                 "tests",
                 "pressure",

@@ -14,6 +14,7 @@ import unittest
 import shutil
 import time
 import mooseutils
+import vtk
 import chigger
 
 
@@ -49,6 +50,35 @@ class TestExodusReader(unittest.TestCase):
             os.remove(cls.single)
         if os.path.exists(cls.vector):
             os.remove(cls.vector)
+
+    @unittest.skipUnless(vtk.vtkVersion.GetVTKMajorVersion() >= 9, "ordered OpenGL transparency")
+    def testTranslucentCamera(self):
+        reader = chigger.exodus.ExodusReader(self.single)
+        result = chigger.exodus.ExodusResult(reader, opacity=0.5)
+        result.update()
+        renderer = result.getVTKRenderer()
+        self.assertFalse(renderer.IsActiveCameraCreated())
+
+        camera = vtk.vtkCamera()
+        result.setOptions(camera=camera)
+        result.update()
+        mapper = result.getSources()[0].getVTKMapper()
+        self.assertTrue(mapper.GetInputAlgorithm().IsA("vtkDepthSortPolyData"))
+        self.assertEqual(mapper.GetInputAlgorithm().GetCamera(), camera)
+        mapper.Update()
+        self.assertGreater(mapper.GetInput().GetNumberOfCells(), 0)
+
+        result.setOptions(opacity=1.0)
+        result.update()
+        self.assertIsNone(renderer.GetPass())
+        self.assertFalse(mapper.GetInputAlgorithm().IsA("vtkDepthSortPolyData"))
+
+        custom = vtk.vtkRenderStepsPass()
+        renderer.SetPass(custom)
+        result.setOptions(opacity=0.5)
+        result.update()
+        self.assertEqual(renderer.GetPass(), custom)
+        self.assertFalse(mapper.GetInputAlgorithm().IsA("vtkDepthSortPolyData"))
 
     def testSingle(self):
         """
@@ -167,7 +197,7 @@ class TestExodusReader(unittest.TestCase):
         """
 
         # Invalid filename
-        with self.assertRaisesRegexp(
+        with self.assertRaisesRegex(
             IOError, "The file foo.e is not a valid filename."
         ):
             chigger.exodus.ExodusReader("foo.e")
@@ -175,7 +205,7 @@ class TestExodusReader(unittest.TestCase):
         reader = chigger.exodus.ExodusReader(
             self.single, variables=["convected", "func_pp"]
         )
-        with self.assertRaisesRegexp(
+        with self.assertRaisesRegex(
             mooseutils.MooseException,
             'The variable "convected" must be a global variable.',
         ):

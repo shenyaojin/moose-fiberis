@@ -8,11 +8,35 @@
 # Licensed under LGPL 2.1, please see LICENSE for details
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
+import os
+from pathlib import Path
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
+
 import mms
 
 
 class TestMMS(unittest.TestCase):
+
+    def testFailedSolveWithExistingCSV(self):
+        """A failed executable must not supply a convergence value from an old CSV."""
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            input_file = directory / "case.i"
+            input_file.touch()
+            output = directory / "existing.csv"
+            output.write_text("h,error\n1,0.25\n")
+            executable = directory / "solver"
+            executable.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(17)\n")
+            executable.chmod(0o755)
+            with patch.dict(os.environ):
+                os.environ.pop("MOOSE_PYTHONUNITTEST_EXECUTABLE", None)
+                for study in (mms.run_spatial, mms.run_temporal):
+                    with self.subTest(study=study.__name__):
+                        with self.assertRaisesRegex(RuntimeError, "exited with status 17"):
+                            study(str(input_file), 1, executable=str(executable), csv=str(output))
 
     def testBasic(self):
         f, s = mms.evaluate("div(grad(u))", "x**3")

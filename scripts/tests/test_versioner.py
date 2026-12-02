@@ -11,6 +11,7 @@
 import os
 import sys
 import unittest
+from functools import wraps
 import yaml
 import subprocess  # for assertRaises
 import mooseutils
@@ -28,7 +29,30 @@ with open(
 HEAD = Versioner.git_rev_parse("HEAD")
 
 
+def release_history(test):
+    """Use a real upstream object store for the pinned historical releases in snapshot forks."""
+
+    @wraps(test)
+    def run(*args):
+        objects = os.getenv("MOOSE_TEST_RELEASE_OBJECTS")
+        if not objects:
+            return test(*args)
+        if not os.path.isdir(objects):
+            raise ValueError(f"Expected an upstream Git objects directory: {objects}")
+        alternates = [os.path.abspath(objects)]
+        previous = os.getenv("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        if previous:
+            alternates.append(previous)
+        with patch.dict(
+            os.environ, GIT_ALTERNATE_OBJECT_DIRECTORIES=os.pathsep.join(alternates)
+        ):
+            return test(*args)
+
+    return run
+
+
 class Test(unittest.TestCase):
+    @release_history
     def testOldHashes(self):
         for commit, libraries in OLD_HASHES.items():
             packages = Versioner().get_packages(commit)
@@ -80,6 +104,7 @@ class Test(unittest.TestCase):
                 self.assertIn(f"name: {name}", cli_yaml)
                 self.assertIn(f"full_version: {package.full_version}", cli_yaml)
 
+    @release_history
     def testGitHash(self):
         self.assertEqual(
             Versioner.git_hash("LICENSE", "6724fe26513b2a4f458f5fe8dbd253c2059bda59"),
@@ -98,6 +123,7 @@ class Test(unittest.TestCase):
         self.assertTrue(Versioner.git_is_commit(HEAD))
         self.assertFalse(Versioner.git_is_commit("foo"))
 
+    @release_history
     def testGitAncestor(self):
         ancestor = "4c082c170ff5295bcc94721c3da4131ceacae727"
         dependent = "dd8042e2116537945caf305320eeeb526c15ff88"
@@ -138,6 +164,7 @@ class Test(unittest.TestCase):
         self.assertTrue(Versioner.using_managed_versions(HEAD))
         p.assert_called_once()
 
+    @release_history
     def testGitFile(self):
         self.assertNotIn(
             "thm",
@@ -162,7 +189,7 @@ class Test(unittest.TestCase):
 
     def testGetApp(self):
         app_info = Versioner.get_app_info()
-        self.assertEqual("moose", app_info.name)
+        self.assertEqual(os.path.basename(MOOSE_DIR).lower(), app_info.name)
         self.assertEqual(MOOSE_DIR, app_info.git_root)
         self.assertEqual(Versioner.git_rev_parse("HEAD")[0:7], app_info.hash)
 

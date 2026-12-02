@@ -21,16 +21,18 @@ namespace Moose::Kokkos
  * as inlined public methods in their derived class (not virtual override). The signature of
  * computeQpResidual() expected to be defined in the derived class is as follows:
  *
+ * @tparam Derived The object type
  * @param i The element-local DOF index
  * @param qp The local quadrature point index
  * @param datum The AssemblyDatum object of the current thread
  * @returns The residual contribution
  *
+ * template <typename Derived>
  * KOKKOS_FUNCTION Real computeQpResidual(const unsigned int i,
  *                                        const unsigned int qp,
  *                                        AssemblyDatum & datum) const;
  *
- * The signatures of computeQpJacobian() and computeOffDiagQpJacobian() can be found in the code
+ * The signatures of computeQpJacobian() and computeQpOffDiagJacobian() can be found in the code
  * below, and their definition in the derived class is optional. If they are defined in the derived
  * class, they will hide the default definitions in the base class.
  */
@@ -60,21 +62,27 @@ public:
   ///@{
   /**
    * Compute diagonal Jacobian contribution on a quadrature point
+   * @tparam Derived The object type
    * @param i The test function DOF index
    * @param j The trial function DOF index
    * @param qp The local quadrature point index
    * @param datum The AssemblyDatum object of the current thread
    * @returns The diagonal Jacobian contribution
    */
+  template <typename Derived>
   KOKKOS_FUNCTION Real computeQpJacobian(const unsigned int /* i */,
                                          const unsigned int /* j */,
                                          const unsigned int /* qp */,
                                          AssemblyDatum & /* datum */) const
   {
+    ::Kokkos::abort("Default computeQpJacobian() should never be called. Make sure you properly "
+                    "redefined this method in your class without typos.");
+
     return 0;
   }
   /**
    * Compute off-diagonal Jacobian contribution on a quadrature point
+   * @tparam Derived The object type
    * @param i The test function DOF index
    * @param j The trial function DOF index
    * @param jvar The variable number for column
@@ -82,56 +90,36 @@ public:
    * @param datum The AssemblyDatum object of the current thread
    * @returns The off-diagonal Jacobian contribution
    */
+  template <typename Derived>
   KOKKOS_FUNCTION Real computeQpOffDiagJacobian(const unsigned int /* i */,
                                                 const unsigned int /* j */,
                                                 const unsigned int /* jvar */,
                                                 const unsigned int /* qp */,
                                                 AssemblyDatum & /* datum */) const
   {
+    ::Kokkos::abort(
+        "Default computeQpOffDiagJacobian() should never be called. Make sure you properly "
+        "redefined this method in your class without typos.");
+
     return 0;
   }
-  /**
-   * Get the function pointer of the default computeQpJacobian()
-   * @returns The function pointer
-   */
-  static auto defaultJacobian() { return &Kernel::computeQpJacobian; }
-  /**
-   * Get the function pointer of the default computeQpOffDiagJacobian()
-   * @returns The function pointer
-   */
-  static auto defaultOffDiagJacobian() { return &Kernel::computeQpOffDiagJacobian; }
   ///@}
 
   /**
-   * Shims for hook methods that can be leveraged to implement static polymorphism
+   * Functions used to check if users have overriden the hook methods, whose calculations can be
+   * skipped when not overriden
+   * @returns The function pointer of the default hook method
    */
   ///@{
   template <typename Derived>
-  KOKKOS_FUNCTION Real computeQpResidualShim(const Derived & kernel,
-                                             const unsigned int i,
-                                             const unsigned int qp,
-                                             AssemblyDatum & datum) const
+  static auto defaultJacobian()
   {
-    return kernel.computeQpResidual(i, qp, datum);
+    return &Kernel::computeQpJacobian<Derived>;
   }
   template <typename Derived>
-  KOKKOS_FUNCTION Real computeQpJacobianShim(const Derived & kernel,
-                                             const unsigned int i,
-                                             const unsigned int j,
-                                             const unsigned int qp,
-                                             AssemblyDatum & datum) const
+  static auto defaultOffDiagJacobian()
   {
-    return kernel.computeQpJacobian(i, j, qp, datum);
-  }
-  template <typename Derived>
-  KOKKOS_FUNCTION Real computeQpOffDiagJacobianShim(const Derived & kernel,
-                                                    const unsigned int i,
-                                                    const unsigned int j,
-                                                    const unsigned int jvar,
-                                                    const unsigned int qp,
-                                                    AssemblyDatum & datum) const
-  {
-    return kernel.computeQpOffDiagJacobian(i, j, jvar, qp, datum);
+    return &Kernel::computeQpOffDiagJacobian<Derived>;
   }
   ///@}
 
@@ -264,12 +252,8 @@ Kernel::computeResidualInternal(const Derived & kernel, AssemblyDatum & datum) c
       [&](Real * local_re, const unsigned int ib, const unsigned int ie)
       {
         for (unsigned int qp = 0; qp < datum.n_qps(); ++qp)
-        {
-          datum.reinit();
-
           for (unsigned int i = ib; i < ie; ++i)
-            local_re[i] += datum.JxW(qp) * kernel.computeQpResidualShim(kernel, i, qp, datum);
-        }
+            local_re[i] += datum.JxW(qp) * kernel.template computeQpResidual<Derived>(i, qp, datum);
       });
 }
 
@@ -282,17 +266,14 @@ Kernel::computeJacobianInternal(const Derived & kernel, AssemblyDatum & datum) c
       [&](Real * local_ke, const unsigned int ijb, const unsigned int ije)
       {
         for (unsigned int qp = 0; qp < datum.n_qps(); ++qp)
-        {
-          datum.reinit();
-
           for (unsigned int ij = ijb; ij < ije; ++ij)
           {
             unsigned int i = ij % datum.n_jdofs();
             unsigned int j = ij / datum.n_jdofs();
 
-            local_ke[ij] += datum.JxW(qp) * kernel.computeQpJacobianShim(kernel, i, j, qp, datum);
+            local_ke[ij] +=
+                datum.JxW(qp) * kernel.template computeQpJacobian<Derived>(i, j, qp, datum);
           }
-        }
       });
 }
 
@@ -305,18 +286,14 @@ Kernel::computeOffDiagJacobianInternal(const Derived & kernel, AssemblyDatum & d
       [&](Real * local_ke, const unsigned int ijb, const unsigned int ije)
       {
         for (unsigned int qp = 0; qp < datum.n_qps(); ++qp)
-        {
-          datum.reinit();
-
           for (unsigned int ij = ijb; ij < ije; ++ij)
           {
             unsigned int i = ij % datum.n_jdofs();
             unsigned int j = ij / datum.n_jdofs();
 
-            local_ke[ij] += datum.JxW(qp) * kernel.computeQpOffDiagJacobianShim(
-                                                kernel, i, j, datum.jvar(), qp, datum);
+            local_ke[ij] += datum.JxW(qp) * kernel.template computeQpOffDiagJacobian<Derived>(
+                                                i, j, datum.jvar(), qp, datum);
           }
-        }
       });
 }
 

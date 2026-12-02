@@ -105,9 +105,14 @@ def _runner(input_files, num_refinements, *args, **kwargs):
                 fcsv = "{}.csv".format(fbase)
 
         print("Running:", executable, " ".join(a))
-        out = mooseutils.run_executable(
+        return_code = mooseutils.run_executable(
             executable, *a, mpi=mpi, suppress_output=not console
         )
+        if return_code:
+            raise RuntimeError(
+                f"{executable} exited with status {return_code} during refinement {step} "
+                f"for {', '.join(input_files)}"
+            )
 
         # Check that CSV file exists
         if not os.path.isfile(fcsv):

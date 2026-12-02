@@ -191,11 +191,12 @@ class ObjectNodeBase(NodeBase):
             self.removed = True
 
         if (self.source is not None) and (self.header is None):
-            self.header = self.source.replace("/src/", "/include/")[:-1] + "h"
+            header = "/include/".join(self.source.rsplit("/src/", 1))
+            self.header = os.path.splitext(header)[0] + ".h"
 
         if (self.header is not None) and (self.markdown is None):
-            idx = self.header.find("/include/") + len("/include/")
-            self.markdown = self.header[idx:-1] + "md"
+            relative_header = self.header.rsplit("/include/", 1)[-1]
+            self.markdown = os.path.splitext(relative_header)[0] + ".md"
 
 
 class MooseObjectNode(ObjectNodeBase):

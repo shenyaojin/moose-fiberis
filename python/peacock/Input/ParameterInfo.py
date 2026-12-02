@@ -15,6 +15,8 @@ class ParameterInfo(object):
     Holds the information for a parameter
     """
 
+    _original_quoted_value = None
+
     def __init__(self, parent, name):
         self.value = ""
         self.user_added = False
@@ -101,11 +103,27 @@ class ParameterInfo(object):
         """
         return self.basic_type.startswith("Array")
 
+    def rememberInputValue(self, node):
+        """Retain the spelling of unchanged, quoted scalar string literals."""
+        self.value = node.raw()
+        self._original_quoted_value = None
+        if self.isVectorType() or not (
+            "std::string" in self.cpp_type or "basic_string" in self.cpp_type
+        ):
+            return
+        text = node.render().partition("=")[2].lstrip()
+        if text[:1] in ("'", '"'):
+            literal = text[0] + self.value + text[0]
+            if text.startswith(literal) and text[len(literal):].lstrip()[:1] in ("", "#"):
+                self._original_quoted_value = (self.value, literal)
+
     def inputFileValue(self):
         """
         Return the string that should be written to the input file.
         Some values needs single quotes while others do not.
         """
+        if self._original_quoted_value and self.value == self._original_quoted_value[0]:
+            return self._original_quoted_value[1]
         if self.needsQuotes() and (self.value or self.user_added):
             return "'%s'" % self.value
         else:

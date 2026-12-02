@@ -9,24 +9,47 @@
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
 import os
-import sys
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 import mooseutils
 
 
 class Test(unittest.TestCase):
 
-    def testLocationFolders(self):
-        locations = [
-            os.path.join(mooseutils.git_root_dir(), "python", "mooseutils"),
-            os.path.join(mooseutils.git_root_dir(), "python", "moosesqa"),
-        ]
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        repo = Path(temp.name)
+        cls.locations = [repo / "solver", repo / "postprocess"]
+        for path in cls.locations:
+            path.mkdir()
+        (cls.locations[0] / "solver.C").write_text("int solve() { return 0; }\n")
+        (cls.locations[1] / "analysis.py").write_text("print('done')\n")
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        for args in (
+            ["init", "-q"],
+            ["add", "."],
+            [
+                "-c",
+                "user.name=Test Contributor",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "-qm",
+                "Track files in two languages",
+            ],
+        ):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
 
+    def testLocationFolders(self):
         out = mooseutils.check_output(
-            ["./authors.py", *locations, "-j", "1"],
+            ["./authors.py", *self.locations, "-j", "1"],
             cwd=os.path.join(mooseutils.git_root_dir(), "scripts"),
         )
-        self.assertIn("Andrew", out)
+        self.assertIn("Test Contributor", out)
         self.assertIn("C++", out)
         self.assertIn("Python", out)
         self.assertIn("Input", out)
@@ -37,12 +60,11 @@ class Test(unittest.TestCase):
         self.assertIn("TOTAL", out)
 
     def testLanguage(self):
-        locations = [os.path.join(mooseutils.git_root_dir(), "python", "mooseutils")]
         out = mooseutils.check_output(
-            ["./authors.py", *locations, "-j", "1", "-l", "Python"],
+            ["./authors.py", *self.locations, "-j", "1", "-l", "Python"],
             cwd=os.path.join(mooseutils.git_root_dir(), "scripts"),
         )
-        self.assertIn("Andrew", out)
+        self.assertIn("Test Contributor", out)
         self.assertNotIn("C++", out)
         self.assertIn("Python", out)
         self.assertNotIn("Input", out)

@@ -223,8 +223,9 @@ class Tests(Testing.PeacockTester):
         self.assertEqual(self.editing_finished, True)
 
     def testAddParams(self):
-        # has no types, is not a star, and no default params
-        self.checkAddParam("/GlobalParams", False, False)
+        # GlobalParams has no types and exposes the Advanced control_tags parameter.
+        self.assertIn("control_tags", self.tree.getBlockInfo("/GlobalParams").parameters)
+        self.checkAddParam("/GlobalParams", False, True)
         # Has types
         self.checkAddParam("/Mesh", True, True)
         # Is star node, had an 'active' parameter but we get rid of it

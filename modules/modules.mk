@@ -87,6 +87,7 @@ endif
 ifeq ($(POROUS_FLOW),yes)
         CHEMICAL_REACTIONS          := yes
         FLUID_PROPERTIES            := yes
+        OPTIMIZATION                := yes
         SOLID_MECHANICS             := yes
 endif
 

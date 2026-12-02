@@ -77,9 +77,8 @@ def _get_remote_civet_jobs(hashes, site, repo, cache=DEFAULT_JOBS_CACHE, logger=
     info = list()
     for sha1 in hashes:
         url = "{}/sha_events/{}/{}".format(site, repo, sha1)
-        pid = urllib.request.urlopen(url)
-
-        page = pid.read().decode("utf8")
+        with urllib.request.urlopen(url) as response:
+            page = response.read().decode("utf8")
         for match in JOB_RE.finditer(page):
             info.append((int(match.group("job")), site, cache, logger))
 
@@ -106,15 +105,16 @@ def _download_job(info):
 
     else:
         try:
-            response = urllib.request.urlopen(url)
-            if response.code == 200:
-                if logger:
-                    logger.debug("Downloading results for job %s", job)
-                with open(filename, "wb") as fid:
-                    fid.write(response.read())
-                status = JobFileStatus.DOWNLOAD
+            with urllib.request.urlopen(url) as response:
+                if response.code == 200:
+                    if logger:
+                        logger.debug("Downloading results for job %s", job)
+                    with open(filename, "wb") as fid:
+                        fid.write(response.read())
+                    status = JobFileStatus.DOWNLOAD
 
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as error:
+            error.close()
             if logger:
                 logger.warning("Failed to download results for job %s: %s", job, url)
             status = JobFileStatus.FAIL
@@ -130,23 +130,24 @@ def _update_database_from_job(job, database, possible):
     if job.status == JobFileStatus.FAIL:
         return
 
-    tar = tarfile.open(job.filename, "r:gz")
-    for member in tar.getmembers():
-        match = RECIPE_RE.search(member.name)
-        recipe = match.group("recipe")
-        number = int(match.group("number"))
+    with tarfile.open(job.filename, "r:gz") as tar:
+        for member in tar.getmembers():
+            match = RECIPE_RE.search(member.name)
+            recipe = match.group("recipe")
+            number = int(match.group("number"))
 
-        f = tar.extractfile(member)
-        if f is not None:
-            content = f.read().decode("utf8")
-            begin = RUN_TESTS_START_RE.search(content)
-            if begin is None:
-                continue
-            end = RUN_TESTS_END_RE.search(content)
-            if end is not None:
-                _process_results(
-                    database, job, recipe, content[begin.end() : end.start()], possible
-                )
+            f = tar.extractfile(member)
+            if f is not None:
+                with f:
+                    content = f.read().decode("utf8")
+                begin = RUN_TESTS_START_RE.search(content)
+                if begin is None:
+                    continue
+                end = RUN_TESTS_END_RE.search(content)
+                if end is not None:
+                    _process_results(
+                        database, job, recipe, content[begin.end() : end.start()], possible
+                    )
 
 
 def _process_results(database, job, recipe, content, possible):

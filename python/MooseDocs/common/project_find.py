@@ -7,6 +7,8 @@
 # Licensed under LGPL 2.1, please see LICENSE for details
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
+import os
+
 import MooseDocs
 
 
@@ -21,4 +23,9 @@ def project_find(filename):
     multiple times.
     """
     matches = [fname for fname in MooseDocs.PROJECT_FILES if fname.endswith(filename)]
+    if not matches and filename.startswith("moose/"):
+        # Examples use the standard checkout name to distinguish framework files from app files.
+        rooted = os.path.join(MooseDocs.MOOSE_DIR, filename[len("moose/") :])
+        if rooted in MooseDocs.PROJECT_FILES:
+            matches.append(rooted)
     return matches

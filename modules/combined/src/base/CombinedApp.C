@@ -12,6 +12,7 @@
 #include "ActionFactory.h"
 #include "AppFactory.h"
 #include "MooseSyntax.h"
+#include "petscsys.h"
 
 #include "ChemicalReactionsApp.h"
 #include "ContactApp.h"
@@ -99,6 +100,23 @@ CombinedApp::registerApps()
 void
 CombinedApp::registerAll(Factory & f, ActionFactory & af, Syntax & s)
 {
+#ifdef MOOSE_MARINER_CUDA
+  constexpr bool has_mariner_cuda = true;
+#else
+  constexpr bool has_mariner_cuda = false;
+#endif
+  // Both the research executable (CombinedTestApp) and CombinedApp register through this path.
+  static const auto & mariner_capability = addBoolCapability(
+      "mariner_cuda", has_mariner_cuda, "Mariner CUDA element and layer gradient kernels");
+  libmesh_ignore(mariner_capability);
+  // Read the package list from the PETSc library that will service this run.
+  PetscBool direct_solver = PETSC_FALSE;
+  if (PetscHasExternalPackage("superlu_dist", &direct_solver))
+    ::mooseError("Unable to query the active PETSc distributed direct solver.");
+  static const auto & direct_capability = addBoolCapability(
+      "mariner_superlu_dist", direct_solver == PETSC_TRUE, "Distributed direct LU for Mariner");
+  libmesh_ignore(direct_capability);
+
   Registry::registerObjectsTo(f, {"CombinedApp"});
   Registry::registerActionsTo(af, {"CombinedApp"});
 

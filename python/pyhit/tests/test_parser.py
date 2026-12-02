@@ -18,6 +18,17 @@ class TestHitLoad(unittest.TestCase):
     Test the load function.
     """
 
+    def testEmptyDocument(self):
+        for text in ("", "  \t", "\n"):
+            with self.subTest(text=text):
+                root = pyhit.hit.parse("empty.i", text)
+                self.assertEqual(root.type(), pyhit.hit.NodeType.Section)
+                self.assertEqual(root.path(), "")
+                self.assertEqual(root.filename(), "empty.i")
+                self.assertEqual(root.line(), 1)
+                self.assertEqual(root.children(), [])
+                self.assertEqual(root.render(), "")
+
     def testRender(self):
         root = pyhit.load(os.path.join("..", "..", "test_files", "test.hit"))
         out = root.render()

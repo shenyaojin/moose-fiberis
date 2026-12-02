@@ -1,0 +1,61 @@
+[Tests]
+  [host_derivatives]
+    type = RunCommand
+    command = 'python3 check.py'
+    requirement = 'The Mariner spatial and time Jacobians and the log-permeability derivative shall agree with independent centered differences for a coupled Q1 element.'
+  []
+  [cuda_elements]
+    type = RunCommand
+    command = 'python3 check.py --cuda'
+    capabilities = 'mariner_cuda'
+    requirement = 'The GPU element residuals, Jacobians and reductions over multiple layers shall match their host counterparts.'
+  []
+  [transient_host]
+    type = RunCommand
+    command = 'python3 check_app.py --backend host'
+    requirement = 'The batched coupled equations shall reproduce the pressure, strain, adjoint and each permeability gradient through a transient two-layer loading cycle.'
+  []
+  [transient_cuda]
+    type = RunCommand
+    command = 'python3 check_app.py --backend cuda'
+    capabilities = 'mariner_cuda'
+    requirement = 'The CUDA residual, tangent and layer integration shall reproduce the reference histories under a transient pressure load and strain measurement dipole.'
+  []
+  [host_ilu0]
+    type = RunCommand
+    command = 'python3 check_solver.py --backend host'
+    requirement = 'The host block preconditioner shall use a natural-order incomplete factorization for both the forward and transpose solves.'
+  []
+  [cuda_ilu0]
+    type = RunCommand
+    command = 'python3 check_solver.py --backend cuda'
+    capabilities = 'mariner_cuda'
+    requirement = 'The CUDA block preconditioner shall use cuSPARSE matrices and natural-order incomplete factorizations for both transient systems.'
+  []
+  [host_direct]
+    type = RunCommand
+    command = 'python3 check_solver.py --backend host --solver superlu-dist'
+    capabilities = 'mariner_superlu_dist'
+    requirement = 'Global distributed LU shall reproduce the original transient physics and layer gradients when factoring both the forward matrix and the explicit adjoint transpose.'
+  []
+  [cuda_direct]
+    type = RunCommand
+    command = 'python3 check_solver.py --backend cuda --solver superlu-dist'
+    capabilities = 'mariner_cuda & mariner_superlu_dist'
+    requirement = 'Distributed direct LU with CUDA matrices shall reproduce all reference transient fields and gradients and be the active forward and adjoint factor package.'
+  []
+  [cuda_multigpu_direct]
+    type = RunCommand
+    command = 'python3 check_cudss.py'
+    capabilities = 'mariner_cuda'
+    env_vars = 'MARINER_CUDSS_PLUGIN'
+    requirement = 'A complete distributed Mariner transient and its explicit adjoint shall reproduce the host reference and its layer gradients while using cuDSS numeric LU and triangular solves on two CUDA devices.'
+  []
+  [cuda_multigpu_strumpack]
+    type = RunCommand
+    command = 'python3 check_strumpack.py'
+    capabilities = 'mariner_cuda'
+    env_vars = 'MARINER_STRUMPACK_PLUGIN'
+    requirement = 'The two-rank transient and its explicit adjoint shall independently enable or disable STRUMPACK batched LU on two physical CUDA devices while reproducing the host histories and both layer gradients.'
+  []
+[]

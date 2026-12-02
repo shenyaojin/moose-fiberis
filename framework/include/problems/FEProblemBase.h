@@ -92,6 +92,9 @@ class IntegratedBCBase;
 class LineSearch;
 class UserObject;
 class UserObjectBase;
+class FVInterpolationMethod;
+class FVFaceInterpolationMethod;
+class FVAdvectedInterpolationMethod;
 class AutomaticMortarGeneration;
 class VectorPostprocessor;
 class Convergence;
@@ -986,6 +989,13 @@ public:
                               const std::string & var_name,
                               InputParameters & params);
 
+  /**
+   * Add an elemental field variable for use in the adaptivity system
+   */
+  virtual void addElementalFieldVariable(const std::string & var_type,
+                                         const std::string & var_name,
+                                         InputParameters & params);
+
   virtual void addAuxVariable(const std::string & var_name,
                               const libMesh::FEType & type,
                               const std::set<SubdomainID> * const active_subdomains = NULL);
@@ -1303,6 +1313,12 @@ public:
   virtual void addKokkosPostprocessor(const std::string & pp_name,
                                       const std::string & name,
                                       InputParameters & parameters);
+  virtual void addKokkosVectorPostprocessor(const std::string & pp_name,
+                                            const std::string & name,
+                                            InputParameters & parameters);
+  virtual void addKokkosReporter(const std::string & type,
+                                 const std::string & name,
+                                 InputParameters & parameters);
 #endif
 
   /**
@@ -1405,6 +1421,46 @@ public:
    * @return Const reference to the Positions object
    */
   const Positions & getPositionsObject(const std::string & name) const;
+
+  /**
+   * Add an FV interpolation method
+   * @param method_type The type of the method.
+   * @param name The name of the method.
+   * @param parameters The input parameters of the method.
+   */
+  virtual void addFVInterpolationMethod(const std::string & method_type,
+                                        const std::string & name,
+                                        InputParameters & parameters);
+
+  /**
+   * Retrieve an FV interpolation method
+   * @param name The name of the method.
+   * @param tid The thread ID.
+   */
+  const FVInterpolationMethod & getFVInterpolationMethod(const InterpolationMethodName & name,
+                                                         const THREAD_ID tid = 0) const;
+
+  /**
+   * Retrieve a scalar face interpolation method.
+   * @param name The name of the method.
+   * @param tid The thread ID.
+   */
+  const FVFaceInterpolationMethod &
+  getFVFaceInterpolationMethod(const InterpolationMethodName & name, const THREAD_ID tid = 0) const;
+
+  /**
+   * Retrieve an advected interpolation method.
+   * @param name The name of the method.
+   * @param tid The thread ID.
+   */
+  const FVAdvectedInterpolationMethod &
+  getFVAdvectedInterpolationMethod(const InterpolationMethodName & name,
+                                   const THREAD_ID tid = 0) const;
+
+  /**
+   * Check if an FV interpolation method with a given name exists
+   */
+  bool hasFVInterpolationMethod(const InterpolationMethodName & name) const;
 
   /**
    * Whether or not a Postprocessor value exists by a given name.

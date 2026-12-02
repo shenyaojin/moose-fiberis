@@ -8,6 +8,7 @@
 # Licensed under LGPL 2.1, please see LICENSE for details
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
+import vtk
 import mooseutils
 from .ExodusSource import ExodusSource
 from .ExodusReader import ExodusReader
@@ -43,6 +44,10 @@ class ExodusResult(base.ChiggerResult):
 
     def __init__(self, reader, **kwargs):
 
+        self.__owns_renderer = kwargs.get("renderer") is None
+        self.__depth_sort = None
+        self.__translucent_pass = None
+
         # Build the ExodusSource objects
         if isinstance(reader, ExodusReader):
             sources = [ExodusSource(reader)]
@@ -60,6 +65,9 @@ class ExodusResult(base.ChiggerResult):
 
     def update(self, **kwargs):
         super(ExodusResult, self).update(**kwargs)
+
+        if vtk.vtkVersion.GetVTKMajorVersion() >= 9:
+            self.__updateTranslucentSurface()
 
         # Do not mess with the range if there is a source without a variable
         if any([src.getCurrentVariableInformation() is None for src in self._sources]):
@@ -98,6 +106,51 @@ class ExodusResult(base.ChiggerResult):
                 src.getVTKActor().AddPosition(
                     d[0] * factor, d[1] * factor, d[2] * factor
                 )
+
+    def usesDepthSorting(self):
+        """Use ordered alpha blending for a single translucent Exodus surface."""
+        opacity = self.getOption("opacity")
+        return (
+            self.__owns_renderer
+            and len(self._sources) == 1
+            and opacity is not None
+            and 0.0 < opacity < 1.0
+            and self._vtkrenderer.GetPass() in (None, self.__translucent_pass)
+        )
+
+    def __updateTranslucentSurface(self):
+        if len(self._sources) != 1:
+            return
+        source = self._sources[0]
+        mapper = source.getVTKMapper()
+        port = mapper.GetInputConnection(0, 0)
+        if self.__depth_sort and port == self.__depth_sort.GetOutputPort():
+            port = self.__depth_sort.GetInputConnection(0, 0)
+
+        if self.usesDepthSorting():
+            # Asking for a camera before the renderer has a window prevents VTK
+            # from framing the data in its viewport on the first render.
+            if not self._vtkrenderer.IsActiveCameraCreated():
+                if self._vtkrenderer.GetRenderWindow() is None:
+                    return
+                self._vtkrenderer.ResetCamera()
+            if self.__depth_sort is None:
+                self.__depth_sort = vtk.vtkDepthSortPolyData()
+                self.__depth_sort.SetDirectionToBackToFront()
+                self.__depth_sort.SetDepthSortModeToParametricCenter()
+                self.__depth_sort.SortScalarsOff()
+                self.__translucent_pass = vtk.vtkRenderStepsPass()
+            self.__depth_sort.SetInputConnection(port)
+            self.__depth_sort.SetCamera(self._vtkrenderer.GetActiveCamera())
+            self.__depth_sort.SetProp3D(source.getVTKActor())
+            mapper.SetInputConnection(self.__depth_sort.GetOutputPort())
+            self._vtkrenderer.SetPass(self.__translucent_pass)
+        elif self.__depth_sort is not None:
+            mapper.SetInputConnection(port)
+            if self._vtkrenderer.GetPass() == self.__translucent_pass:
+                self._vtkrenderer.SetPass(None)
+            self.__depth_sort = None
+            self.__translucent_pass = None
 
     def getRange(self, **kwargs):
         """

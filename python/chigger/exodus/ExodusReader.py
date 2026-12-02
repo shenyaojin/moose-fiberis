@@ -320,6 +320,10 @@ class ExodusReader(base.ChiggerObject):
         self.checkUpdateState()
         return self.__current
 
+    def hasAdaptiveFiles(self):
+        """Whether this time sequence has more than one active mesh file."""
+        return self.__active is not None and len(self.__active) > 1
+
     def getTimes(self):
         """
         All times for the current Exodus file(s). (public)

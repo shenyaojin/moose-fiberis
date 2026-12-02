@@ -9,11 +9,23 @@
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
 import unittest
+from unittest.mock import patch
 import MooseDocs
 from MooseDocs.common import project_find
 
 
 class TestProjectFind(unittest.TestCase):
+    def testCanonicalFrameworkListingInRenamedCheckout(self):
+        source = "/code/custom-framework/test/example.i"
+        with (
+            patch.object(MooseDocs, "MOOSE_DIR", "/code/custom-framework"),
+            patch.object(
+                MooseDocs, "PROJECT_FILES", {source, "/code/other/test/example.i"}
+            ),
+        ):
+            self.assertEqual(project_find("moose/test/example.i"), [source])
+            self.assertEqual(project_find("moose/test/missing.i"), [])
+
     def test(self):
         """
         Test that class with h and C files are located.

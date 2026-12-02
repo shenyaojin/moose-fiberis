@@ -12,7 +12,7 @@ from PyQt5 import QtCore, QtWidgets, QtGui
 import peacock
 
 
-class LineSettingsWidget(peacock.base.MooseWidget, QtWidgets.QWidget):
+class LineSettingsWidget(QtWidgets.QWidget, peacock.base.MooseWidget):
     """
     A widget for containing the appearance of a Line2D object.
 
@@ -38,8 +38,7 @@ class LineSettingsWidget(peacock.base.MooseWidget, QtWidgets.QWidget):
     marker_styles = ["", "o", "v", "s", "8", "*", "+", "d"]
 
     def __init__(self, variable, *args, **kwargs):
-        peacock.base.MooseWidget.__init__(self)
-        QtWidgets.QWidget.__init__(self, *args)
+        super().__init__(*args)
 
         # The default settings
         self._settings = dict()

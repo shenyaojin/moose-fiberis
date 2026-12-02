@@ -50,7 +50,7 @@
     command = options.py
     cli_args = '--type=dump'
     expect_out = "Some parameter"
-    skip = 'Needs terminaltables'
+    required_python_packages = 'terminaltables'
     display_required = true
     requirement = "The system shall be able to dump parameters of its plotting options objects to the console."
   []

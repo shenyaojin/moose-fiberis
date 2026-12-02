@@ -12,6 +12,7 @@ import sys
 import os
 import unittest
 import shutil
+import matplotlib
 from PyQt5 import QtCore, QtWidgets
 
 from peacock.PostprocessorViewer.PostprocessorDataWidget import PostprocessorDataWidget
@@ -170,15 +171,20 @@ class TestLineGroupWidgetPostprocessor(Testing.PeacockImageTestCase):
         self.assertTrue(self._control.NoDataMessage.isVisible())
         self.assertImage("testEmpty.png")
 
-        # Re-load data
-        self.copyfiles()
-        self._data.load()
-        self.assertFalse(self._control.NoDataMessage.isVisible())
-        self._control._toggles[var].CheckBox.setCheckState(QtCore.Qt.Checked)
-        self._control._toggles[var].clicked.emit()
-        self.assertImage(
-            "testDelayLoadPlot2.png", allowed=0.98
-        )  # The line color/style is different because the cycle keeps going
+        # Matplotlib 2.0 rendered the reference with 2.8/1.2 point dashes
+        # scaled by max(2, linewidth). Pin those lengths for the one-point line.
+        with matplotlib.rc_context(
+            {"lines.dashed_pattern": (5.6, 2.4), "lines.scale_dashes": False}
+        ):
+            self.copyfiles()
+            self._data.load()
+            self.assertFalse(self._control.NoDataMessage.isVisible())
+            self._control._toggles[var].CheckBox.setCheckState(QtCore.Qt.Checked)
+            self._control._toggles[var].clicked.emit()
+            (line,) = self._window.axes()[0].get_lines()
+            self.assertEqual(line.get_linestyle(), "--")
+            self.assertEqual(line.get_linewidth(), 1.0)
+            self.assertImage("testDelayLoadPlot2.png", allowed=0.98)
 
     def testRepr(self):
         """

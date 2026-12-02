@@ -220,7 +220,15 @@ class ColorbarPlugin(QtWidgets.QGroupBox, ExodusPlugin):
         if visible:
             if self._colorbar is None:
                 self._colorbar = chigger.exodus.ExodusColorBar(self._result, layer=3)
-                self._colorbar.setOptions("primary", font_size=16)
+
+                # vtkAxis normally uses 12-point type. Keep long numeric tick
+                # labels within a standard-density preview and enlarge them
+                # on high-density displays. Callers can override this default.
+                density = max(
+                    self.devicePixelRatioF(), self.physicalDpiX() / self.logicalDpiX()
+                )
+                font_size = min(16, max(12, round(12 * density)))
+                self._colorbar.setOptions("primary", font_size=font_size)
 
             if self._colorbar not in self._window:
                 self._window.append(self._colorbar)

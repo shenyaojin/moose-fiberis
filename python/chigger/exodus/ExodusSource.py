@@ -16,6 +16,39 @@ from .. import base
 from .. import filters
 
 
+def _blendMeshEdgesInLinearLight(actor):
+    """Composite flat OpenGL mesh edges over the lit sRGB surface in linear light."""
+    shader = actor.GetShaderProperty()
+    # The recent VTK mapper shades flat edges inside its triangle shader. Defer
+    # that blend until the surface color is known. Tube edges and other render
+    # passes have different shader code and retain their own lighting.
+    shader.AddFragmentShaderReplacement(
+        "  diffuseColor = mix(diffuseColor, vec3(0.0), emix * edgeOpacity);\n"
+        "  ambientColor = mix( ambientColor, edgeColor, emix * edgeOpacity);",
+        False,
+        "#define CHIGGER_FLAT_EDGE_COVERAGE "
+        "((chiggerSmoothEdges != 0 ? emix : step(0.5, emix)) * edgeOpacity)\n",
+        False,
+    )
+    shader.AddFragmentShaderReplacement(
+        "//VTK::Light::Impl",
+        True,
+        """//VTK::Light::Impl
+#ifdef CHIGGER_FLAT_EDGE_COVERAGE
+  vec3 face = clamp(fragOutput0.rgb, 0.0, 1.0);
+  vec3 faceLinear = mix(pow((face + 0.055) / 1.055, vec3(2.4)), face / 12.92,
+                        lessThanEqual(face, vec3(0.04045)));
+  vec3 edgeLinear = mix(pow((edgeColor + 0.055) / 1.055, vec3(2.4)), edgeColor / 12.92,
+                        lessThanEqual(edgeColor, vec3(0.04045)));
+  vec3 color = mix(faceLinear, edgeLinear, CHIGGER_FLAT_EDGE_COVERAGE);
+  fragOutput0.rgb = mix(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, 12.92 * color,
+                        lessThanEqual(color, vec3(0.0031308)));
+#endif
+""",
+        False,
+    )
+
+
 class ExodusSource(base.ChiggerSource):
     """
     Object for visualizing 3D volumes from an ExodusReader object.
@@ -79,6 +112,7 @@ class ExodusSource(base.ChiggerSource):
             "View volume representation.",
             allow=["surface", "wireframe", "points"],
         )
+        opt.add("edge_smoothing", True, "Use fractional pixel coverage for flat surface edges.")
 
         opt.add(
             "range",
@@ -95,6 +129,8 @@ class ExodusSource(base.ChiggerSource):
 
     def __init__(self, reader, **kwargs):
         super(ExodusSource, self).__init__(**kwargs)
+        if vtk.vtkVersion.GetVTKMajorVersion() >= 9:
+            _blendMeshEdgesInLinearLight(self.getVTKActor())
 
         if not isinstance(reader, ExodusReader):
             raise mooseutils.MooseException(
@@ -114,6 +150,26 @@ class ExodusSource(base.ChiggerSource):
         )
 
         self._required_filters = [filters.GeometryFilter()]
+
+    def usesMultisampling(self):
+        """Use pixel coverage for mesh primitives and discontinuous planar fields."""
+        if self.getOption("representation") in (
+            "points",
+            "wireframe",
+        ) or self.isOptionValid("nodeset"):
+            return True
+        if self.getOption("filters"):
+            return False
+        if self.isOptionValid("min") or self.isOptionValid("max"):
+            return True
+        if self.__reader.getVTKReader().GetDimensionality() != 2:
+            return False
+        variable = self.__current_variable
+        return (self.isOptionValid("range") and self.__reader.hasAdaptiveFiles()) or (
+            variable is not None
+            and variable.object_type == ExodusReader.ELEMENTAL
+            and variable.num_components == 1
+        )
 
     def getExodusReader(self):
         """
@@ -143,17 +199,19 @@ class ExodusSource(base.ChiggerSource):
         """
         self.checkUpdateState()
 
-        bnds = []
-        for i in range(self.__vtkextractblock.GetOutput().GetNumberOfBlocks()):
-            current = self.__vtkextractblock.GetOutput().GetBlock(i)
-            if isinstance(current, vtk.vtkUnstructuredGrid):
-                bnds.append(current.GetBounds())
+        return utils.get_bounds_min_max(*(data.GetBounds() for data in self.__selectedDataSets()))
 
-            elif isinstance(current, vtk.vtkMultiBlockDataSet):
-                for j in range(current.GetNumberOfBlocks()):
-                    bnds.append(current.GetBlock(j).GetBounds())
-
-        return utils.get_bounds_min_max(*bnds)
+    def __selectedDataSets(self):
+        # vtkExtractBlock can prune single-child groups. Visit actual data sets at any depth.
+        iterator = self.__vtkextractblock.GetOutput().NewIterator()
+        iterator.VisitOnlyLeavesOn()
+        iterator.SkipEmptyNodesOn()
+        iterator.InitTraversal()
+        while not iterator.IsDoneWithTraversal():
+            data = vtk.vtkDataSet.SafeDownCast(iterator.GetCurrentDataObject())
+            if data is not None:
+                yield data
+            iterator.GoToNextItem()
 
     def getRange(self, local=False):
         """
@@ -173,18 +231,10 @@ class ExodusSource(base.ChiggerSource):
         """
         component = self.getOption("component")
         pairs = []
-        for i in range(self.__vtkextractblock.GetOutput().GetNumberOfBlocks()):
-            current = self.__vtkextractblock.GetOutput().GetBlock(i)
-            if isinstance(current, vtk.vtkUnstructuredGrid):
-                array = self.__getActiveArray(current)
-                if array:
-                    pairs.append(array.GetRange(component))
-
-            elif isinstance(current, vtk.vtkMultiBlockDataSet):
-                for j in range(current.GetNumberOfBlocks()):
-                    array = self.__getActiveArray(current.GetBlock(j))
-                    if array:
-                        pairs.append(array.GetRange(component))
+        for data in self.__selectedDataSets():
+            array = self.__getActiveArray(data)
+            if array is not None:
+                pairs.append(array.GetRange(component))
 
         return utils.get_min_max(*pairs)
 
@@ -249,6 +299,10 @@ class ExodusSource(base.ChiggerSource):
         # Update the options, but do not call update from base class. See comment at end of this
         # method.
         self.setOptions(**kwargs)
+
+        if vtk.vtkVersion.GetVTKMajorVersion() >= 9:
+            uniforms = self.getVTKActor().GetShaderProperty().GetFragmentCustomUniforms()
+            uniforms.SetUniformi("chiggerSmoothEdges", int(self.getOption("edge_smoothing")))
 
         # Update the reader, if needed
         if self.__reader.needsUpdate():
@@ -435,20 +489,27 @@ class ExodusSource(base.ChiggerSource):
         if (self.__current_variable.object_type == ExodusReader.ELEMENTAL) and (
             block is not None
         ):
-            for i in range(self.__vtkextractblock.GetOutput().GetNumberOfBlocks()):
-                if not hasattr(
-                    self.__vtkextractblock.GetOutput().GetBlock(i), "GetNumberOfBlocks"
-                ):
-                    continue
-                for j in range(
-                    self.__vtkextractblock.GetOutput().GetBlock(i).GetNumberOfBlocks()
-                ):
-                    blk = self.__vtkextractblock.GetOutput().GetBlock(i).GetBlock(j)
-                    if not blk.GetCellData().HasArray(varname):
-                        data = vtk.vtkDoubleArray()
-                        data.SetName(varname)
-                        data.SetNumberOfTuples(
-                            blk.GetCellData().GetArray(0).GetNumberOfTuples()
-                        )
-                        data.FillComponent(0, vtk.vtkMath.Nan())
-                        blk.GetCellData().AddArray(data)
+            blocks = list(self.__selectedDataSets())
+            variable_arrays = [cell_data.GetArray(varname) for cell_data in (b.GetCellData() for b in blocks)]
+            available = next((array for array in variable_arrays if array is not None), None)
+            if available is None or all(array is not None for array in variable_arrays):
+                return
+
+            # vtkCompositeDataGeometryFilter retains only arrays common to its inputs.
+            # Preserve the variable's shape and floating-point type across all blocks.
+            floating = available.GetDataType() in (vtk.VTK_FLOAT, vtk.VTK_DOUBLE)
+            for leaf, array in zip(blocks, variable_arrays):
+                attrs = leaf.GetCellData()
+                if array is None:
+                    values = available.NewInstance() if floating else vtk.vtkDoubleArray()
+                    values.SetName(varname)
+                    values.SetNumberOfComponents(available.GetNumberOfComponents())
+                    values.SetNumberOfTuples(leaf.GetNumberOfCells())
+                    for component in range(values.GetNumberOfComponents()):
+                        values.FillComponent(component, vtk.vtkMath.Nan())
+                    attrs.AddArray(values)
+                elif not floating:
+                    # Integer arrays cannot store an undefined value on a different block.
+                    values = vtk.vtkDoubleArray()
+                    values.DeepCopy(array)
+                    attrs.AddArray(values)

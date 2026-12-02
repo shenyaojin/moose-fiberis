@@ -14,6 +14,26 @@ from .. import base
 from .. import utils
 
 
+class _ChartBounds:
+    """Use the same drawing rectangle for the grid, plotted data and axes."""
+
+    def __init__(self, chart, clip):
+        self.chart = vtk.vtkWeakReference()
+        self.chart.Set(chart)
+        self.clip = vtk.vtkWeakReference()
+        self.clip.Set(clip)
+
+    def Initialize(self, item):
+        return True
+
+    def Paint(self, item, painter):
+        chart = self.chart.Get()
+        x, y = chart.GetPoint1()
+        right, top = chart.GetPoint2()
+        self.clip.Get().SetClip(x, y, right - x, top - y)
+        return True
+
+
 class Graph(base.ChiggerResultBase):
     """
     A class for creating XY line or point graphs.
@@ -66,6 +86,15 @@ class Graph(base.ChiggerResultBase):
 
         # Create a view actor, this is where the plots are displayed
         self._vtkchart = vtk.vtkChartXY()
+        if vtk.VTK_MAJOR_VERSION >= 9:
+            # Newer VTK pads the clip by one pixel outside the requested plot bounds.
+            # Paint first, after vtkChartXY has laid out its axes for this frame.
+            chart = self._vtkchart
+            clip = next(chart.GetItem(i) for i in range(chart.GetNumberOfItems())
+                        if chart.GetItem(i).IsA("vtkContextClip"))
+            item = vtk.vtkPythonItem()
+            item.SetPythonObject(_ChartBounds(chart, clip))
+            chart.Lower(chart.AddItem(item))
         self._vtkview = vtk.vtkContextActor()
         self._vtkview.GetScene().AddItem(self._vtkchart)
         self._vtkrenderer.AddViewProp(self._vtkview)
@@ -80,6 +109,14 @@ class Graph(base.ChiggerResultBase):
         lines = self.getOption("lines") if self.isOptionValid("lines") else []
         lines.extend(args)
         self.setOption("lines", lines)
+
+    def usesPixelGrid(self):
+        """Keep axis-aligned tracers and coincident secondary grids one pixel wide."""
+        return any(
+            line.getVTKPlot().GetInput().GetNumberOfRows() > 0
+            and (line.getOption("xtracer") or line.getOption("ytracer") or line.getOption("corner") == "right-top")
+            for line in self._plots
+        )
 
     def needsUpdate(self):
         """

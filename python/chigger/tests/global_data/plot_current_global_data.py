@@ -30,5 +30,5 @@ for i, t in enumerate(times):
     reader.update(timestep=i)
     k = reader.getGlobalData("k_eff")
     line.setOptions(x=[t], y=[k], append=True)
-    window.write("plot_current_field_data_" + str(i) + ".png")
+    window.write("plot_current_global_data_" + str(i) + ".png")
 window.start()

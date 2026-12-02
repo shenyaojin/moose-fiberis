@@ -9,8 +9,9 @@
 # https://www.gnu.org/licenses/lgpl-2.1.html
 
 import collections
+import os
 import unittest
-import platform
+import sys
 import mooseutils
 import mooseutils.civet_results as cr
 
@@ -52,9 +53,13 @@ class Test(unittest.TestCase):
         self.assertEqual(tests[1].reason, "")
 
     @unittest.skipIf(
-        platform.python_version() < "3.7.0", "Python 3.7 or greater required."
+        sys.version_info < (3, 7), "Python 3.7 or greater required."
     )
     def testGetCivetHashes(self):
+        upstream = os.environ.get("MOOSE_TEST_CIVET_REPOSITORY")
+        if upstream:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(upstream)
 
         # Release 2021-05-18
         gold = (

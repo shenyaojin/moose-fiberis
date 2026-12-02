@@ -24,6 +24,7 @@ class MeshPlugin(QtWidgets.QGroupBox, ExodusPlugin):
     #: pyqtSignal: Emitted when the chigger objects options are changed
     readerOptionsChanged = QtCore.pyqtSignal(dict)
     resultOptionsChanged = QtCore.pyqtSignal(dict)
+    windowOptionsChanged = QtCore.pyqtSignal(dict)
 
     #: pyqtSignal: Add/remove result objects
     appendResult = QtCore.pyqtSignal(chigger.base.ChiggerResultBase)
@@ -35,9 +36,10 @@ class MeshPlugin(QtWidgets.QGroupBox, ExodusPlugin):
     #: pyqtSignal: Emitted when removing a filter
     removeFilter = QtCore.pyqtSignal(chigger.filters.ChiggerFilterBase)
 
-    def __init__(self, **kwargs):
+    def __init__(self, smooth_mesh_edges=True, **kwargs):
         super(MeshPlugin, self).__init__(**kwargs)
 
+        self._smooth_mesh_edges = smooth_mesh_edges
         self._preferences.addBool(
             "exodus/viewMesh",
             "View the mesh",
@@ -190,6 +192,14 @@ class MeshPlugin(QtWidgets.QGroupBox, ExodusPlugin):
         ).lower()
         result_options["edges"] = self.ViewMeshToggle.isChecked()
         result_options["edge_color"] = [0, 0, 0]
+        if not self._smooth_mesh_edges:
+            # In the topology preview, mark element boundaries at pixel centers.
+            # Restore normal sampling when returning to the field display.
+            mesh_overlay = result_options["edges"] and result_options["representation"] == "surface"
+            result_options["edge_smoothing"] = not mesh_overlay
+            self.windowOptionsChanged.emit(
+                {"antialiasing": 0 if mesh_overlay else None, "fxaa": False if mesh_overlay else None}
+            )
         self.resultOptionsChanged.emit(result_options)
 
     def updateOptions(self):
@@ -363,7 +373,11 @@ def main(size=None):
     from peacock.ExodusViewer.plugins.FilePlugin import FilePlugin
 
     widget = ExodusPluginManager(
-        plugins=[lambda: VTKWindowPlugin(size=size), FilePlugin, MeshPlugin]
+        plugins=[
+            lambda: VTKWindowPlugin(size=size),
+            FilePlugin,
+            lambda: MeshPlugin(smooth_mesh_edges=False),
+        ]
     )
     widget.show()
 

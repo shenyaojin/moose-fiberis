@@ -78,7 +78,7 @@ def git_merge_commits(working_dir=os.getcwd()):
     out = mooseutils.check_output(
         ["git", "log", "-1", "--merges", "--pretty=format:%P"], cwd=working_dir
     )
-    return out.strip(" \n").split(" ")
+    return out.split()
 
 
 def git_ls_files(working_dir=os.getcwd(), recurse_submodules=False, exclude=None):
@@ -179,6 +179,23 @@ def git_version():
     )
 
 
+def _shortlog(loc, *options):
+    """Read the requested repository's history, including in a non-interactive subprocess."""
+    if loc is None:
+        loc = os.getcwd()
+    if not os.path.exists(loc):
+        raise OSError(
+            "The supplied location must be a file or directory: {}".format(loc)
+        )
+    path = os.path.abspath(loc)
+    directory = path if os.path.isdir(path) else os.path.dirname(path)
+    return mooseutils.check_output(
+        ["git", "shortlog", *options, "HEAD", "--", os.path.relpath(path, directory)],
+        cwd=directory,
+        encoding="utf-8",
+    )
+
+
 def git_authors(loc=None):
     """
     Return a complete list of authors for the given location.
@@ -186,14 +203,7 @@ def git_authors(loc=None):
     Inputs:
       loc: File/directory to consider
     """
-    if not os.path.exists(loc):
-        raise OSError(
-            "The supplied location must be a file or directory: {}".format(loc)
-        )
-    loc = loc or os.getcwd()
-    out = mooseutils.check_output(
-        ["git", "shortlog", "-n", "-c", "-s", "--", loc], encoding="utf-8"
-    )
+    out = _shortlog(loc, "-n", "-c", "-s")
     names = list()
     for match in re.finditer(r"^\s*\d+\s*(?P<name>.*?)$", out, flags=re.MULTILINE):
         names.append(match.group("name"))
@@ -214,7 +224,12 @@ def git_lines(filename, blank=False):
         flags=re.MULTILINE,
     )
     counts = collections.defaultdict(int)
-    blame = mooseutils.check_output(["git", "blame", "--", filename], encoding="utf-8")
+    path = os.path.abspath(filename)
+    blame = mooseutils.check_output(
+        ["git", "blame", "--", os.path.basename(path)],
+        cwd=os.path.dirname(path),
+        encoding="utf-8",
+    )
     for line in blame.splitlines():
         match = regex.search(line)
         if blank or len(match.group("content")) > 0:
@@ -230,15 +245,13 @@ def git_committers(loc=os.getcwd(), *args):
        loc[str]: Filename/directory to consider
        args: Appended to 'git shortlog -s' command (e.g., '--merges', '--no-merges', etc.)
     """
-    if not os.path.exists(loc):
-        raise OSError(
-            "The supplied location must be a file or directory: {}".format(loc)
-        )
-    cmd = ["git", "shortlog", "-s"]
-    for argument in args:
-        cmd += argument
-    cmd += ["--", loc]
-    committers = mooseutils.check_output(cmd, encoding="utf-8")
+    options = ["-s"]
+    for arg in args:
+        if isinstance(arg, str):
+            options.append(arg)
+        else:
+            options.extend(arg)
+    committers = _shortlog(loc, *options)
     counts = collections.defaultdict(int)
     for line in committers.splitlines():
         items = line.split("\t", 1)

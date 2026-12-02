@@ -31,5 +31,5 @@ graph = chigger.graphs.Graph(
 
 # Window
 window = chigger.RenderWindow(graph, size=[800, 800], test=True)
-window.write("plot_field_data.png")
+window.write("plot_global_data.png")
 window.start()
