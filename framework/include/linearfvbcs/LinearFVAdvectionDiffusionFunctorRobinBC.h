@@ -27,6 +27,9 @@ public:
 
   static InputParameters validParams();
 
+  /// Add the three functors defining a Robin boundary condition.
+  static void addRobinCoefficients(InputParameters & params);
+
 protected:
   /// Getter functions (consistent entry point for all derived classes)
   virtual Real getAlpha(Moose::FaceArg face, Moose::StateArg state) const override;

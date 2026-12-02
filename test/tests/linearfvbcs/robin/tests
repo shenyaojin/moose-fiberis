@@ -2,6 +2,94 @@
   design = 'LinearFVAdvectionDiffusionFunctorRobinBC.md'
   issues = '#30866'
 
+  [right-inflow]
+    type = CSVDiff
+    input = inflow-robin-flux.i
+    cli_args = 'Outputs/table/file_base=right-inflow'
+    csvdiff = right-inflow.csv
+    design = 'LinearFVAdvectionInflowRobinBC.md'
+    requirement = 'The system shall recover the incoming value and conserve the advective flux for a negative velocity with a nonzero volume source and Robin inlet data.'
+  []
+
+  [left-inflow]
+    type = CSVDiff
+    input = inflow-robin-flux.i
+    cli_args = 'inlet=left outlet=right speed=3 gamma_in=-8 Outputs/table/file_base=left-inflow'
+    csvdiff = left-inflow.csv
+    design = 'LinearFVAdvectionInflowRobinBC.md'
+    requirement = 'The system shall recover the incoming value and conserve the advective flux for a positive velocity with a nonzero volume source and Robin inlet data.'
+  []
+
+  [interface-left-block]
+    type = CSVDiff
+    input = inflow-robin-interface.i
+    cli_args = 'inlet=cut source_in=volume_source gamma_in=face_gamma Outputs/table/file_base=interface-left-block'
+    csvdiff = interface-left-block.csv
+    rel_err = 1e-12
+    design = 'LinearFVAdvectionInflowRobinBC.md'
+    requirement = 'The system shall evaluate smooth Robin data at an internal inflow face and use the source on the left block when the velocity transports material into that block.'
+  []
+
+  [interface-right-block]
+    type = CSVDiff
+    input = inflow-robin-interface.i
+    cli_args = 'active_block=1 inlet=cut outlet=right speed=3 source_in=volume_source gamma_in=face_gamma Outputs/table/file_base=interface-right-block'
+    csvdiff = interface-right-block.csv
+    rel_err = 1e-12
+    design = 'LinearFVAdvectionInflowRobinBC.md'
+    requirement = 'The system shall orient an internal Robin inflow toward the right block and combine the source from that block with smooth data at the interface.'
+  []
+
+  [invalid-inflow]
+    design = 'LinearFVAdvectionInflowRobinBC.md'
+    requirement = 'The system shall diagnose incompatible data in the steady transport Robin condition, including'
+    [outward]
+      type = RunException
+      input = inflow-robin-flux.i
+      cli_args = "LinearFVBCs/inflow/velocity='3 0 0'"
+      expect_err = 'velocity must point into the domain'
+      detail = 'outgoing flow,'
+    []
+    [oblique]
+      type = RunException
+      input = inflow-robin-flux.i
+      cli_args = "LinearFVBCs/inflow/velocity='-3 1 0'"
+      expect_err = 'velocity must be normal to every inflow face'
+      detail = 'oblique inflow,'
+    []
+    [zero-beta]
+      type = RunException
+      input = inflow-robin-flux.i
+      cli_args = 'LinearFVBCs/inflow/beta=0'
+      expect_err = 'value coefficient must be nonzero'
+      detail = 'a vanishing value coefficient,'
+    []
+    [diffusion]
+      type = RunException
+      input = inflow-robin-flux.i
+      cli_args = 'LinearFVKernels/diff/type=LinearFVDiffusion LinearFVKernels/diff/variable=u LinearFVKernels/diff/diffusion_coeff=1'
+      expect_err = 'diffusion flux'
+      detail = 'a diffusive flux on the inflow,'
+    []
+    [transient]
+      type = RunException
+      input = inflow-robin-flux.i
+      cli_args = 'Executioner/type=Transient Executioner/dt=0.1 Executioner/num_steps=1 LinearFVKernels/storage/type=LinearFVTimeDerivative LinearFVKernels/storage/variable=u'
+      expect_err = 'requires steady pure advection'
+      detail = 'a transient transport equation, and'
+    []
+    [missing-interior-data]
+      type = RunException
+      input = inflow-robin-interface.i
+      cli_args = "inlet=cut source_in=volume_source gamma_in=face_gamma "
+                 "Materials/only_right/type=GenericFunctorMaterial Materials/only_right/block=1 "
+                 "Materials/only_right/prop_names=inactive_beta Materials/only_right/prop_values=2 "
+                 "LinearFVBCs/inflow/beta=inactive_beta LinearFVBCs/inflow/interior_trace='source_density beta'"
+      expect_err = 'beta functor is undefined on the inflow side'
+      detail = 'a requested interior trace whose functor is absent on the active block.'
+    []
+  []
+
   [diffusion-1d-robin]
     type = MMSTest
     input = 'test.py'
@@ -37,15 +125,16 @@
   [diffusion-2d-robin-nonorthogonal]
     type = MMSTest
     input = 'test.py'
-    test_case = TestDiffusion2DRobin
+    test_case = TestDiffusion2DRobinNonOrthogonal
     requirement = 'The system shall display second-order convergence with respect to a manufactured solution for the 2D steady diffusion equation, which shall be solved numerically on non-orthogonal cells using a linear finite volume system with Robin boundary conditions.'
     max_threads = 1 # see libmesh issue #3808
   []
 
   [advection-2d-robin-nonorthogonal]
+    design = 'LinearFVAdvectionInflowRobinBC.md'
     type = MMSTest
     input = 'test.py'
-    test_case = TestAdvection2DRobin
+    test_case = TestAdvection2DRobinNonOrthogonal
     requirement = 'The system shall display second-order convergence with respect to a manufactured solution for the 2D steady advection equation, which shall be solved numerically on non-orthogonal cells using a linear finite volume system with Robin boundary conditions.'
     max_threads = 1 # see libmesh issue #3808
   []

@@ -21,12 +21,18 @@ LinearFVAdvectionDiffusionFunctorRobinBC::validParams()
       "finite volume system and whose face values are determined using "
       "three functors. This kernel is "
       "only designed to work with advection-diffusion problems.");
+  addRobinCoefficients(params);
+  return params;
+}
+
+void
+LinearFVAdvectionDiffusionFunctorRobinBC::addRobinCoefficients(InputParameters & params)
+{
   params.addParam<MooseFunctorName>(
       "alpha", 1.0, "Functor for the coefficient of the normal gradient term.");
   params.addParam<MooseFunctorName>("beta", 1.0, "Functor for the coefficient of the scalar term.");
   params.addParam<MooseFunctorName>(
       "gamma", 1.0, "Functor for the constant term on the RHS of the Robin BC.");
-  return params;
 }
 
 LinearFVAdvectionDiffusionFunctorRobinBC::LinearFVAdvectionDiffusionFunctorRobinBC(
