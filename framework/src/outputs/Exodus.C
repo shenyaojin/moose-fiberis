@@ -18,7 +18,9 @@
 #include "MooseVariableScalar.h"
 #include "LockFile.h"
 
+#include "libmesh/equation_systems.h"
 #include "libmesh/exodusII_io.h"
+#include "libmesh/system.h"
 #include "libmesh/libmesh_config.h" // LIBMESH_HAVE_HDF5
 
 using namespace libMesh;
@@ -307,7 +309,8 @@ void
 Exodus::outputNodalVariables()
 {
   // Set the output variable to the nodal variables
-  std::vector<std::string> nodal(getNodalVariableOutput().begin(), getNodalVariableOutput().end());
+  const auto & nodal_output = getNodalVariableOutput();
+  std::vector<std::string> nodal(nodal_output.begin(), nodal_output.end());
   _exodus_io_ptr->set_output_variables(nodal);
 
   // Check if the mesh is contiguously numbered, because exodus output will renumber to force that
@@ -320,8 +323,28 @@ Exodus::outputNodalVariables()
     _exodus_io_ptr->write_timestep_discontinuous(
         filename(), *_es_ptr, _exodus_num, getOutputTime() + _app.getGlobalTimeOffset());
   else
-    _exodus_io_ptr->write_timestep(
-        filename(), *_es_ptr, _exodus_num, getOutputTime() + _app.getGlobalTimeOffset());
+  {
+    // libMesh interpolates every variable in the supplied systems before selecting nodal data.
+    std::set<std::string> systems;
+    if (!_side_discontinuous && _es_ptr->n_systems() > 1)
+      for (const auto i : make_range(_es_ptr->n_systems()))
+      {
+        const auto & name = _es_ptr->get_system(i).name();
+        const std::set<std::string> one_system{name};
+        std::vector<std::string> names;
+        _es_ptr->build_variable_names(names, nullptr, &one_system);
+        if (std::any_of(names.begin(),
+                        names.end(),
+                        [&](const auto & var) { return nodal_output.count(var); }))
+          systems.insert(name);
+      }
+
+    _exodus_io_ptr->write_timestep(filename(),
+                                   *_es_ptr,
+                                   _exodus_num,
+                                   getOutputTime() + _app.getGlobalTimeOffset(),
+                                   systems.empty() ? nullptr : &systems);
+  }
 
   if (!_overwrite)
     _exodus_num++;
