@@ -156,10 +156,10 @@ class Graph(base.ChiggerResultBase):
             for line in self._options.pop("lines"):
                 self._addPlotObject(line)
 
-        # Current vtkPlot objects to display
-        current = set()
-        for line in self._plots:
-            current.update(line.getVTKPlotObjects())
+        # VTK uses insertion order for plot stacking and legend entries.
+        current = dict.fromkeys(
+            plot for line in self._plots for plot in line.getVTKPlotObjects()
+        )
 
         # Error if no line objects exists
         if len(self._plots) == 0:
@@ -179,8 +179,9 @@ class Graph(base.ChiggerResultBase):
             self._vtkchart.RemovePlot(idx)
 
         # Add the new plots
-        for plot in current.difference(old):
-            self._vtkchart.AddPlot(plot)
+        for plot in current:
+            if plot not in old:
+                self._vtkchart.AddPlot(plot)
 
         # Set plot corners
         for line in self._plots:

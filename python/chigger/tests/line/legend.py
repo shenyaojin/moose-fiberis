@@ -44,4 +44,10 @@ graph.setOptions(lines=[line0, line1, line2])
 # Window
 window = chigger.RenderWindow(graph, size=[500, 250], test=True)
 window.write("legend.png")
+chart = graph._vtkchart
+assert [chart.GetPlot(i).GetLabel() for i in range(chart.GetNumberOfPlots())] == [
+    "y0",
+    "y1",
+    "y2",
+]
 window.start()
