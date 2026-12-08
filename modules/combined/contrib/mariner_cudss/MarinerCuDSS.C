@@ -4,7 +4,12 @@
 #include <petscksp.h>
 #include <cuda_runtime_api.h>
 #include <cudss.h>
+#include "Refinement.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -63,12 +68,15 @@ public:
   std::vector<int> devices;
   DeviceArray<PetscInt> rows, columns;
   DeviceArray<double> values, rhs, solution;
+  // cuDSS always sees the original values of its current factor. A later operator
+  // and its residual are kept separately during checked reuse.
+  DeviceArray<double> updated_values, saved_rhs, candidate, correction_rhs, norms;
   cudssHandle_t handle = nullptr;
   cudssConfig_t config = nullptr;
   cudssData_t data = nullptr;
   cudssMatrix_t a = nullptr, x = nullptr, b = nullptr;
 
-  void initialize(PetscInt n, const PetscInt * row, const PetscInt * col)
+  void initialize(PetscInt n, const PetscInt * row, const PetscInt * col, bool reuse)
   {
     const PetscInt nnz = row[n];
     offsets.assign(row, row + n + 1);
@@ -98,6 +106,14 @@ public:
     values.allocate(nnz);
     rhs.allocate(n);
     solution.allocate(n);
+    if (reuse)
+    {
+      updated_values.allocate(nnz);
+      saved_rhs.allocate(n);
+      candidate.allocate(n);
+      correction_rhs.allocate(n);
+      norms.allocate(3);
+    }
     check(cudaMemcpy(rows.ptr, row, (n + 1) * sizeof(PetscInt), cudaMemcpyHostToDevice),
           "copy CSR rows");
     check(cudaMemcpy(columns.ptr, col, nnz * sizeof(PetscInt), cudaMemcpyHostToDevice),
@@ -201,6 +217,20 @@ struct Context
 {
   std::unique_ptr<Factor> factor;
   PetscInt analyses = 0, factorizations = 0, solves = 0;
+  PetscBool reuse = PETSC_FALSE;
+  bool needs_check = false;
+  std::vector<double> factored_values, latest_values;
+  PetscInt identical_setups = 0, changed_setups = 0, accepted_rhs = 0, corrections = 0,
+           fallbacks = 0;
+
+  void factorCurrent()
+  {
+    factor->phase(CUDSS_PHASE_FACTORIZATION, "numeric LU factorization");
+    ++factorizations;
+    if (reuse)
+      factored_values.swap(latest_values);
+    needs_check = false;
+  }
 
   void update(const CSR & matrix)
   {
@@ -210,7 +240,29 @@ struct Context
     {
       // Release memory before growing to a different matrix pattern.
       factor = std::make_unique<Factor>();
-      factor->initialize(matrix.n, matrix.row, matrix.col);
+      factor->initialize(matrix.n, matrix.row, matrix.col, reuse);
+    }
+    const auto nnz = factor->indices.size();
+    if (reuse)
+    {
+      if (!new_pattern && std::equal(factored_values.begin(), factored_values.end(), matrix.vals))
+      {
+        ++identical_setups;
+        needs_check = false;
+        return;
+      }
+      latest_values.assign(matrix.vals, matrix.vals + nnz);
+      if (!new_pattern)
+      {
+        ++changed_setups;
+        check(cudaMemcpy(factor->updated_values.ptr,
+                         matrix.vals,
+                         nnz * sizeof(double),
+                         cudaMemcpyHostToDevice),
+              "upload updated operator");
+        needs_check = true;
+        return;
+      }
     }
     check(cudaMemcpy(factor->values.ptr,
                      matrix.vals,
@@ -222,8 +274,71 @@ struct Context
       factor->phase(CUDSS_PHASE_ANALYSIS, "symbolic analysis");
       ++analyses;
     }
-    factor->phase(CUDSS_PHASE_FACTORIZATION, "numeric LU factorization");
-    ++factorizations;
+    factorCurrent();
+  }
+
+  void apply(const double * in, double * out)
+  {
+    auto & f = *factor;
+    const auto n = f.offsets.size() - 1;
+    const auto bytes = n * sizeof(double);
+    check(cudaMemcpy(f.rhs.ptr, in, bytes, cudaMemcpyDefault), "copy right-hand side");
+    f.phase(CUDSS_PHASE_SOLVE, "forward and backward triangular solves");
+    const double * result = f.solution.ptr;
+    if (needs_check)
+    {
+      check(cudaMemcpy(f.saved_rhs.ptr, in, bytes, cudaMemcpyDefault),
+            "save original right-hand side");
+      check(cudaMemcpy(f.candidate.ptr, f.solution.ptr, bytes, cudaMemcpyDeviceToDevice),
+            "start iterative refinement");
+      bool accepted = false;
+      for (unsigned iteration = 0; iteration <= 2; ++iteration)
+      {
+        check(MarinerCuDSS::residual(n,
+                                     sizeof(PetscInt),
+                                     f.rows.ptr,
+                                     f.columns.ptr,
+                                     f.updated_values.ptr,
+                                     f.saved_rhs.ptr,
+                                     f.candidate.ptr,
+                                     f.correction_rhs.ptr,
+                                     f.norms.ptr),
+              "evaluate true residual on the GPU");
+        double norms[3];
+        check(cudaMemcpy(norms, f.norms.ptr, sizeof(norms), cudaMemcpyDeviceToHost),
+              "read true residual norms");
+        accepted = norms[0] <= 128 * std::numeric_limits<double>::epsilon() &&
+                   norms[1] <= 1e-11 * norms[2];
+        if (accepted || iteration == 2 || !std::isfinite(norms[0]))
+          break;
+        check(cudaMemcpy(f.rhs.ptr, f.correction_rhs.ptr, bytes, cudaMemcpyDeviceToDevice),
+              "copy defect to triangular solve");
+        f.phase(CUDSS_PHASE_SOLVE, "solve iterative refinement correction");
+        check(MarinerCuDSS::addCorrection(n, f.candidate.ptr, f.solution.ptr),
+              "apply correction on the GPU");
+        ++corrections;
+      }
+      if (accepted)
+      {
+        ++accepted_rhs;
+        result = f.candidate.ptr;
+      }
+      else
+      {
+        ++fallbacks;
+        check(cudaMemcpy(f.values.ptr,
+                         f.updated_values.ptr,
+                         f.indices.size() * sizeof(double),
+                         cudaMemcpyDeviceToDevice),
+              "install current matrix for refactorization");
+        factorCurrent();
+        check(cudaMemcpy(f.rhs.ptr, f.saved_rhs.ptr, bytes, cudaMemcpyDeviceToDevice),
+              "restore original right-hand side");
+        f.phase(CUDSS_PHASE_SOLVE, "solve with the current numeric LU");
+      }
+    }
+    check(cudaMemcpy(out, result, bytes, cudaMemcpyDefault), "copy solution");
+    ++solves;
   }
 };
 
@@ -237,7 +352,15 @@ setup(PC pc)
   PetscFunctionBeginUser;
   PetscCall(PCShellGetContext(pc, &context));
   PetscCall(PCGetOperators(pc, nullptr, &original));
-  PetscCall(MatConvert(original, MATSEQAIJ, MAT_INITIAL_MATRIX, &matrix.a));
+  PetscBool seqaij;
+  PetscCall(PetscObjectTypeCompare((PetscObject)original, MATSEQAIJ, &seqaij));
+  if (seqaij)
+  {
+    PetscCall(PetscObjectReference((PetscObject)original));
+    matrix.a = original;
+  }
+  else
+    PetscCall(MatConvert(original, MATSEQAIJ, MAT_INITIAL_MATRIX, &matrix.a));
   PetscCall(MatGetSize(matrix.a, &matrix.n, &ncol));
   PetscCheck(matrix.n > 0 && matrix.n == ncol,
              PETSC_COMM_SELF,
@@ -301,12 +424,7 @@ solve(PC pc, Vec b, Vec x)
       [&]()
       {
         PrimaryDevice active;
-        auto & f = *context->factor;
-        const std::size_t bytes = (f.offsets.size() - 1) * sizeof(double);
-        check(cudaMemcpy(f.rhs.ptr, v.in, bytes, cudaMemcpyDefault), "copy right-hand side");
-        f.phase(CUDSS_PHASE_SOLVE, "forward and backward triangular solves");
-        check(cudaMemcpy(v.out, f.solution.ptr, bytes, cudaMemcpyDefault), "copy solution");
-        ++context->solves;
+        context->apply(v.in, v.out);
       })());
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -337,6 +455,17 @@ destroy(PC pc)
   Context * context;
   PetscFunctionBeginUser;
   PetscCall(PCShellGetContext(pc, &context));
+  if (context->reuse)
+    if (const char * folder = std::getenv("MARINER_OBSERVE"))
+    {
+      const char * prefix = nullptr;
+      PetscCall(PCGetOptionsPrefix(pc, &prefix));
+      std::ofstream log(std::string(folder) + "/cudss-reuse.tsv", std::ios::app);
+      log << (prefix ? prefix : "") << '\t' << context->analyses << '\t' << context->factorizations
+          << '\t' << context->solves << '\t' << context->identical_setups << '\t'
+          << context->changed_setups << '\t' << context->accepted_rhs << '\t'
+          << context->corrections << '\t' << context->fallbacks << '\n';
+    }
   delete context;
   PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -357,6 +486,9 @@ create(PC pc)
   PetscCallCXX(context = new Context);
   PetscCall(PCShellSetContext(pc, context));
   PetscCall(PCShellSetDestroy(pc, destroy));
+  const char * prefix = nullptr;
+  PetscCall(PCGetOptionsPrefix(pc, &prefix));
+  PetscCall(PetscOptionsGetBool(nullptr, prefix, "-mariner_cudss_reuse", &context->reuse, nullptr));
   PetscCall(PCShellSetName(pc, "Mariner cuDSS multi-GPU direct LU"));
   PetscCall(PCShellSetSetUp(pc, setup));
   PetscCall(PCShellSetApply(pc, solve));

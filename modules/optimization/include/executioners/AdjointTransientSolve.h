@@ -92,6 +92,9 @@ protected:
   }
 
 private:
+  /// Optional separate matrix for the TIME contribution at the reconstructed forward state.
+  SparseMatrix<Number> * const _joint_time_matrix;
+  bool _joint_time_assembled = false;
   /// The residual contribution from previous adjoint solutions
   NumericVector<Number> & _old_time_residual;
   /// Name of the forward solution at each time step residing in the adjoint system

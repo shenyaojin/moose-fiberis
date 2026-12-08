@@ -11,16 +11,20 @@ import sys
 import tempfile
 
 from check_app import APP, HERE, compare_histories, cuda_environment, simulate
+from check_cudss_refinement import check as check_refinement
 
 
-def check(app, mpiexec, plugin, work):
+def check(app, mpiexec, plugin, work, reuse):
     original = HERE / "two_layer.i"
     deck = work / "cudss.i"
     subprocess.run([sys.executable, str(APP / "scripts/mariner_gpu_input.py"),
                     str(original), str(deck), "--backend", "cuda", "--linear-solver", "cudss-mg",
-                    "--factor-ranks", "2"], check=True)
+                    "--factor-ranks", "2", *(["--reuse-adjoint-assembly", "--reuse-cudss-factors"]
+                                             if reuse else [])], check=True)
     launcher = [str(mpiexec), "-n", "2"]
     env = cuda_environment()
+    if reuse:
+        env["MARINER_OBSERVE"] = str(work)
     reference = simulate(app, original, work / "reference", ["-vec_type", "standard"], env, launcher)
     run = work / "cudss"
     options = ["-vec_type", "standard", "-dll_prepend", str(plugin), "-nl0_ksp_view",
@@ -43,6 +47,16 @@ def check(app, mpiexec, plugin, work):
                 raise RuntimeError(f"Missing two-device cuDSS solver for {system}")
         counts[system] = len(views)
     print(json.dumps(counts))
+    if reuse:
+        check_refinement(work / "refinement", plugin)
+        audit = (work / "cudss-reuse.tsv").read_text().splitlines()
+        for system in ("nl0", "adjoint"):
+            records = [line.split("\t") for line in audit if line.startswith(system + "_telescope_\t")]
+            if not records or not sum(int(row[3]) for row in records):
+                raise RuntimeError(f"No cuDSS solves recorded for {system}")
+            if not all(re.search(r"^\s*type: fgmres\s*$", v, re.M)
+                       for name, v in sections if name == system):
+                raise RuntimeError(f"Expected the flexible outer KSP for {system}")
 
 
 if __name__ == "__main__":
@@ -51,6 +65,7 @@ if __name__ == "__main__":
     p.add_argument("--mpiexec", type=Path, default=os.getenv("BENCH_MPIEXEC", shutil.which("mpiexec")))
     p.add_argument("--plugin", type=Path, default=os.getenv("MARINER_CUDSS_PLUGIN"))
     p.add_argument("--work", type=Path)
+    p.add_argument("--reuse", action="store_true")
     args=p.parse_args()
     if not args.plugin or not args.mpiexec:
         p.error("Provide the cuDSS PETSc plugin and the matching mpiexec")
@@ -58,7 +73,7 @@ if __name__ == "__main__":
     if args.work:
         work=args.work.resolve()
         work.mkdir()
-        check(*paths, work)
+        check(*paths, work, args.reuse)
     else:
         with tempfile.TemporaryDirectory(prefix="mariner-cudss-") as temp:
-            check(*paths, Path(temp))
+            check(*paths, Path(temp), args.reuse)

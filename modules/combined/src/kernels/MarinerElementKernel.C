@@ -22,6 +22,8 @@ MarinerElementKernel::validParams()
   p.addClassDescription("Scatter Mariner's integrated element blocks into the active MOOSE tags.");
   p.addRequiredParam<UserObjectName>("assembly", "Mariner element batch.");
   p.addParam<bool>("storage", false, "Scatter the lumped pressure time contribution.");
+  // The storage tangent uses reconstructed fields and dt directly, independent of u_dot.
+  p.addPrivateParam<bool>("_reconstructed_time_jacobian", true);
   p.addCoupledVar("coupled_fields", "Other primary fields participating in this element equation.");
   return p;
 }

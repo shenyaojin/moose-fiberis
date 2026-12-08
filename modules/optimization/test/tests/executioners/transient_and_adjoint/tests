@@ -2,6 +2,13 @@
   design = 'TransientAndAdjoint.md'
   issues = '#23888'
 
+  [joint_request_nonuniform]
+    type = CSVDiff
+    input = nonuniform_tstep.i
+    cli_args = 'Executioner/assemble_adjoint_time_with_system=true Outputs/forward/file_base=joint_forward Outputs/adjoint/file_base=joint_adjoint'
+    csvdiff = 'joint_forward.csv joint_adjoint.csv'
+    requirement = 'Integrator-dependent time kernels shall preserve the transient adjoint on nonuniform time steps when joint assembly is requested.'
+  []
   [transient_and_adjoint]
     requirement = 'The system shall be able to solve the adjoint version of transient problems that'
     [self_adjoint]

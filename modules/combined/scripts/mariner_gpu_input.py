@@ -29,7 +29,7 @@ def check_parameters(node, allowed):
         )
 
 
-def configure_solver(deck, backend, choice, factor_ranks=None):
+def configure_solver(deck, backend, choice, factor_ranks=None, reuse_cudss_factors=False):
     """Configure both physical systems without changing their Krylov or nonlinear tolerances."""
     gpu = backend == "cuda"
     options = {
@@ -53,6 +53,10 @@ def configure_solver(deck, backend, choice, factor_ranks=None):
         })
         if not gpu:
             options["-telescope_pc_factor_mat_solver_type"] = "mumps"
+        if reuse_cudss_factors:
+            # A checked solve can refactor on a particular RHS, so its preconditioner is flexible.
+            options["-ksp_type"] = "fgmres"
+            options["-telescope_mariner_cudss_reuse"] = "true"
     elif choice in ("superlu-dist", "strumpack"):
         options.update({"-pc_type": "lu", "-pc_factor_mat_solver_type": choice.replace("-", "_")})
         if gpu and choice == "strumpack":
@@ -102,8 +106,16 @@ def configure_solver(deck, backend, choice, factor_ranks=None):
         block["petsc_options_value"] = words([val for _, val in pairs])
 
 
-def convert(source, output, backend, linear_solver="input", factor_ranks=None):
+def convert(source, output, backend, linear_solver="input", factor_ranks=None,
+            reuse_adjoint_assembly=False, reuse_cudss_factors=False):
+    if reuse_cudss_factors and linear_solver != "cudss-mg":
+        raise ValueError("Checked factor reuse requires the cuDSS solver")
     deck = pyhit.load(str(source))
+    if reuse_adjoint_assembly:
+        ex = child(deck, "Executioner")
+        if ex["type"] != "TransientAndAdjoint":
+            raise ValueError("Joint time assembly requires TransientAndAdjoint")
+        ex["assemble_adjoint_time_with_system"] = "true"
     kernels = child(deck, "Kernels")
     physics = {
         "dt": "PorousFlowMassTimeDerivative",
@@ -226,7 +238,7 @@ def convert(source, output, backend, linear_solver="input", factor_ranks=None):
         backend=backend,
     )
     if linear_solver != "input":
-        configure_solver(deck, backend, linear_solver, factor_ranks)
+        configure_solver(deck, backend, linear_solver, factor_ranks, reuse_cudss_factors)
     text = deck.render()
     with output.open("x") as f:
         f.write(text + ("" if text.endswith("\n") else "\n"))
@@ -244,7 +256,12 @@ if __name__ == "__main__":
         help="Keep the input solver, select overlapping ASM, or use distributed direct LU.",
     )
     p.add_argument("--factor-ranks", type=int, help="Physical MPI communicator size for a telescope solver.")
+    p.add_argument("--reuse-adjoint-assembly", action="store_true",
+                   help="Assemble the reverse-step system and time matrices in one FE pass.")
+    p.add_argument("--reuse-cudss-factors", action="store_true",
+                   help="Try the preceding GPU LU and check the solution against the current matrix.")
     args = p.parse_args()
     if args.factor_ranks is not None and args.linear_solver not in ("cudss-mg", "telescope-mumps"):
         p.error("--factor-ranks applies to a telescope solver")
-    convert(args.source, args.output, args.backend, args.linear_solver, args.factor_ranks)
+    convert(args.source, args.output, args.backend, args.linear_solver, args.factor_ranks,
+            args.reuse_adjoint_assembly, args.reuse_cudss_factors)

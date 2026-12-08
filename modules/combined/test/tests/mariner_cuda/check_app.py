@@ -3,6 +3,7 @@
 
 import argparse
 import csv
+import json
 import math
 import os
 from pathlib import Path
@@ -75,12 +76,42 @@ def check(args, work):
             str(converted),
             "--backend",
             args.backend,
+            *(["--reuse-adjoint-assembly"] if args.reuse_adjoint_assembly else []),
         ],
         check=True,
     )
     env = cuda_environment() if args.backend == "cuda" else None
-    compare_histories(simulate(args.app, original, work / "original", env=env),
-                      simulate(args.app, converted, work / args.backend, env=env))
+    run = work / args.backend
+    options = []
+    if args.reuse_adjoint_assembly:
+        options = [
+            "Reporters/joint_timing/type=PerfGraphReporter",
+            "Reporters/joint_timing/execute_on=ADJOINT_TIMESTEP_END",
+            "Reporters/joint_timing/outputs=joint_profile",
+            "Outputs/joint_profile/type=JSON",
+            "Outputs/joint_profile/execute_on=ADJOINT_TIMESTEP_END",
+            "Outputs/joint_profile/show=joint_timing/graph",
+            f"Outputs/joint_profile/file_base={run / 'joint'}",
+        ]
+    reference = simulate(args.app, original, work / "original", env=env)
+    trial = simulate(args.app, converted, run, options, env)
+    compare_histories(reference, trial)
+    if args.reuse_adjoint_assembly:
+        profile = json.loads((run / "joint.json").read_text())
+        counts = [joint_calls(step["joint_timing"]["graph"]) for step in profile["time_steps"]]
+        if counts != [1, 2, 3]:
+            raise RuntimeError(f"Expected joint assembly at all three reverse steps, observed {counts}")
+
+
+def joint_calls(node):
+    calls = 0
+    for key, child in node.items():
+        if isinstance(child, dict):
+            if key.endswith("::assembleJointAdjointTimeAndSystem"):
+                calls += child["num_calls"]
+            else:
+                calls += joint_calls(child)
+    return calls
 
 
 def compare_histories(reference_result, trial_result):
@@ -101,6 +132,7 @@ def compare_histories(reference_result, trial_result):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--backend", choices=("host", "cuda"), default="host")
+    p.add_argument("--reuse-adjoint-assembly", action="store_true")
     p.add_argument(
         "--app",
         type=Path,

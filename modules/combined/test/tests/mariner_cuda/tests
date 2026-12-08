@@ -21,6 +21,11 @@
     capabilities = 'mariner_cuda'
     requirement = 'The CUDA residual, tangent and layer integration shall reproduce the reference histories under a transient pressure load and strain measurement dipole.'
   []
+  [transient_host_joint_time]
+    type = RunCommand
+    command = 'python3 check_app.py --backend host --reuse-adjoint-assembly'
+    requirement = 'Joint time and system assembly shall preserve the transient pressure, strain, adjoint and layer gradients over nonuniform time steps.'
+  []
   [host_ilu0]
     type = RunCommand
     command = 'python3 check_solver.py --backend host'
@@ -57,5 +62,12 @@
     capabilities = 'mariner_cuda'
     env_vars = 'MARINER_STRUMPACK_PLUGIN'
     requirement = 'The two-rank transient and its explicit adjoint shall independently enable or disable STRUMPACK batched LU on two physical CUDA devices while reproducing the host histories and both layer gradients.'
+  []
+  [cuda_multigpu_checked_reuse]
+    type = RunCommand
+    command = 'python3 check_cudss.py --reuse'
+    capabilities = 'mariner_cuda'
+    env_vars = 'MARINER_CUDSS_PLUGIN'
+    requirement = 'Both the forward and explicit-transpose systems shall reproduce the reference transient and gradients with flexible Krylov iteration and checked reuse of two-device LU factors.'
   []
 []

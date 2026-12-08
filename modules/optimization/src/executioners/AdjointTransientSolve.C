@@ -12,22 +12,88 @@
 #include "FEProblemBase.h"
 #include "NonlinearSystemBase.h"
 #include "MooseUtils.h"
+#include "ConstraintWarehouse.h"
+#include "DGKernelBase.h"
+#include "DiracKernelBase.h"
+#include "HDGKernel.h"
+#include "IntegratedBCBase.h"
+#include "InterfaceKernelBase.h"
+#include "KernelBase.h"
+#include "NodalBCBase.h"
+#include "NodalKernelBase.h"
+#include "ScalarKernelBase.h"
 
 #include "libmesh/sparse_matrix.h"
 #include "libmesh/numeric_vector.h"
 
+#include <algorithm>
+
 using namespace libMesh;
+
+namespace
+{
+bool
+canAssembleTimeTogether(FEProblemBase & problem, NonlinearSystemBase & sys, TagID tag)
+{
+  // An adjoint RHS evaluation refreshes integrator-managed u_dot and its derivative.
+  // Only explicitly supported elements can supply the later TIME matrix before that refresh.
+  const auto active = [tag](const auto & warehouse) -> const auto &
+  { return warehouse.getMatrixTagObjectWarehouse(tag, 0).getActiveObjects(); };
+  const auto & elements = active(sys.getKernelWarehouse());
+  if (elements.empty() || !std::all_of(elements.begin(),
+                                       elements.end(),
+                                       [](const auto & k)
+                                       {
+                                         const auto * supported = k->template queryParam<bool>(
+                                             "_reconstructed_time_jacobian");
+                                         return supported && *supported &&
+                                                !k->template getParam<bool>("use_displaced_mesh");
+                                       }))
+    return false;
+
+  // These standard nodal BCs contribute a unit diagonal. Other time-tagged contributors
+  // keep their original assembly point unless their behavior is explicitly supported.
+  for (const auto & bc : active(sys.getNodalBCWarehouse()))
+    if (bc->type() != "DirichletBC" && bc->type() != "FunctionDirichletBC")
+      return false;
+#ifdef MOOSE_KOKKOS_ENABLED
+  if (!active(sys.getKokkosKernelWarehouse()).empty() ||
+      !active(sys.getKokkosNodalKernelWarehouse()).empty() ||
+      !active(sys.getKokkosNodalBCWarehouse()).empty() ||
+      !active(sys.getKokkosIntegratedBCWarehouse()).empty())
+    return false;
+#endif
+  return !problem.haveFV() && !problem.hasMortarCoupling() &&
+         !sys.getConstraintWarehouse().hasActiveObjects() &&
+         active(sys.getDGKernelWarehouse()).empty() &&
+         active(sys.getDiracKernelWarehouse()).empty() &&
+         active(sys.getHDGKernelWarehouse()).empty() &&
+         active(sys.getIntegratedBCWarehouse()).empty() &&
+         active(sys.getInterfaceKernelWarehouse()).empty() &&
+         active(sys.getNodalKernelWarehouse()).empty() &&
+         active(sys.getScalarKernelWarehouse()).empty();
+}
+}
 
 InputParameters
 AdjointTransientSolve::validParams()
 {
   InputParameters params = AdjointSolve::validParams();
+  params.addParam<bool>("assemble_adjoint_time_with_system",
+                        false,
+                        "Allow supported time kernels to assemble TIME and SYSTEM together at each "
+                        "reconstructed forward state. "
+                        "Use when adjoint end-of-step objects leave all inputs to the forward time "
+                        "Jacobian unchanged.");
   return params;
 }
 
 AdjointTransientSolve::AdjointTransientSolve(Executioner & ex)
   : AdjointSolve(ex),
     Restartable(this, "Executioners"),
+    _joint_time_matrix(getParam<bool>("assemble_adjoint_time_with_system")
+                           ? &_nl_adjoint.system().add_matrix("transient_adjoint_time_jacobian")
+                           : nullptr),
     _old_time_residual(_nl_adjoint.getResidualTimeVector()),
     _forward_solutions(declareRecoverableData<std::vector<std::string>>("forward_solutions"))
 {
@@ -97,8 +163,27 @@ AdjointTransientSolve::assembleAdjointSystem(SparseMatrix<Number> & matrix,
                                              const NumericVector<Number> & solution,
                                              NumericVector<Number> & rhs)
 {
-  // Assemble the steady-state version of the adjoint problem
-  AdjointSolve::assembleAdjointSystem(matrix, solution, rhs);
+  const auto time_tag = _problem.getMatrixTagID("TIME");
+  // A pre-existing tag association belongs to its caller. Keep the original two-pass path there.
+  _joint_time_assembled = _joint_time_matrix && !_nl_forward.hasMatrix(time_tag) &&
+                          canAssembleTimeTogether(_problem, _nl_forward, time_tag);
+  if (_joint_time_assembled)
+  {
+    TIME_SECTION("assembleJointAdjointTimeAndSystem", 1);
+    _nl_forward.associateMatrixToTag(*_joint_time_matrix, time_tag);
+    try
+    {
+      AdjointSolve::assembleAdjointSystem(matrix, solution, rhs);
+    }
+    catch (...)
+    {
+      _nl_forward.disassociateMatrixFromTag(*_joint_time_matrix, time_tag);
+      throw;
+    }
+    _nl_forward.disassociateMatrixFromTag(*_joint_time_matrix, time_tag);
+  }
+  else
+    AdjointSolve::assembleAdjointSystem(matrix, solution, rhs);
   // Add the contribution from old solutions
   rhs += _old_time_residual;
 }
@@ -107,15 +192,14 @@ void
 AdjointTransientSolve::evaluateTimeResidual(const NumericVector<Number> & solution,
                                             NumericVector<Number> & residual)
 {
-  // This tag should exist, but the matrix might not necessarily be added
-  auto time_matrix_tag = _problem.getMatrixTagID("TIME");
-  // Use the adjoint system matrix to hold the time Jacobian
-  auto & time_matrix = static_cast<ImplicitSystem &>(_nl_adjoint.system()).get_system_matrix();
-
-  // Make sure we tell the problem which system we are evaluating
   _problem.setCurrentNonlinearSystem(_forward_sys_num);
-  // Accumulate the time part of the Jacobian into the adjoint matrix
-  _problem.computeJacobianTag(*_nl_forward.currentSolution(), time_matrix, time_matrix_tag);
+  auto & time_matrix =
+      _joint_time_assembled
+          ? *_joint_time_matrix
+          : static_cast<ImplicitSystem &>(_nl_adjoint.system()).get_system_matrix();
+  if (!_joint_time_assembled)
+    _problem.computeJacobianTag(
+        *_nl_forward.currentSolution(), time_matrix, _problem.getMatrixTagID("TIME"));
 
   // Perform multiplication of the adjoint solution on the transpose of the time Jacobian
   residual.zero();
